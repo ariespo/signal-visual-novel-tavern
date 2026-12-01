@@ -220,6 +220,13 @@ test('keeps the latest playable scene when a newer reply only sets background an
   ]), { messageId: 0, text: '旁白|第一轮。' });
 });
 
+test('requires the compiled reply to contain a playable node', () => {
+  const choices = { message_id: 2, role: 'assistant', message: '<VNPlay>\n音乐|无\n选项|打开柜门\n</VNPlay>' };
+  const discarded = { ...choices, message_id: 4, message: '<VNPlay>\n选项|打开柜门\n音乐|无\n</VNPlay>' };
+  assert.equal(findPlayableTavernFloor([discarded]), null);
+  assert.deepEqual(findPlayableTavernFloor([choices, discarded]), { messageId: 2, text: '音乐|无\n选项|打开柜门' });
+});
+
 test('selects a complete VNPlay block with an unlisted actor', () => {
   assert.deepEqual(findPlayableTavernFloor([
     { message_id: 0, role: 'assistant', message: '<VNPlay title="等待 > 收到">\n值班员|收到。\n</VNPlay>\n旁白|块外内容。' },
@@ -331,4 +338,25 @@ test('does not turn misplaced or empty reply options into dialogue', () => {
   assert.equal(graph['floor-1'].text, '楼梯上传来脚步声。');
   assert.deepEqual(graph['floor-1'].replyOptions, ['仔细听']);
   assert.deepEqual(warnings.map(warning => warning.line), [1, 3]);
+});
+
+test('carries the current scene, score and portrait poses into a continuing floor', () => {
+  const options = { ...floorOptions({ characters: new Map() }), resolveAction: () => 'nod' };
+  const old = compileFloorScript([
+    '场景|天台-夜晚', '音乐|天台夜曲',
+    '椎名真由理|服装=女仆装|姿势=AC|站位=左|稍等。',
+    '牧濑红莉栖|服装=白大褂|姿势=AB|站位=右|动作=点头|我知道了。',
+    '选项|留下来。',
+  ].join('\n'), options).graph['floor-2'];
+  const { graph, warnings } = compileFloorScript([
+    '旁白|风还在吹。', '牧濑红莉栖|接着说吧。',
+    '场景|设备室', '音乐|无', '旁白|他们回到了室内。',
+  ].join('\n'), options, old);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual([graph['floor-1'].scene, graph['floor-1'].music], ['roof-night', 'bgm09']);
+  assert.deepEqual(graph['floor-1'].actors.map(actor => actor.variant), ['ac-2', 'ab-2']);
+  assert.equal(graph['floor-1'].actors[1].action, undefined);
+  assert.equal(graph['floor-2'].actors[1].variant, 'ab-2');
+  assert.equal(graph['floor-2'].actors[1].x, 62);
+  assert.deepEqual([graph['floor-3'].scene, graph['floor-3'].music, graph['floor-3'].actors], ['workshop', '', []]);
 });

@@ -55,6 +55,7 @@ let currentFloor = readTavernFloor();
 let gameVisible = true;
 let tavernStarted = false;
 let branchPending = false;
+let waitingForReply = false;
 
 function floorStorageKey(floor) {
   if (!inTavern) return 'signal-visual-novel/public/v1/';
@@ -153,9 +154,9 @@ const background = createBackgroundTransition($('background'));
 
 const isFloorSave = (snapshot) => snapshot?.trail?.[0] === 'floor-1';
 const storyFor = (snapshot) => snapshot ? (isFloorSave(snapshot) ? floorStory : story) : floorStory ?? story;
-function installFloorStory(text) {
+function installFloorStory(text, previousNode) {
   if (!text) return false;
-  const { graph, warnings } = compileFloorScript(text, floorOptions(catalog));
+  const { graph, warnings } = compileFloorScript(text, floorOptions(catalog), previousNode);
   if (warnings.length) console.warn('楼层播放提示', warnings);
   if (!graph['floor-1']) return false;
   floorStory = graph;
@@ -385,7 +386,7 @@ function refreshSaveButtons() {
   const hasManual = saves.manual.some(Boolean);
   const hasQuick = saves.quick.some(Boolean);
   $('continue').disabled = fullscreenTavern
-    ? !tavernArchive || branchPending || (window.getSignalVnLatestMessageId?.() ?? -1) < 2
+    ? waitingForReply || !tavernArchive || branchPending || (window.getSignalVnLatestMessageId?.() ?? -1) < 2
     : !hasManual && !hasQuick;
   $('continue-load').disabled = $('load').disabled = !hasManual;
   $('continue-quick').disabled = $('quick-load').disabled = !hasQuick;
@@ -409,7 +410,7 @@ function setMode(value) {
 
 function scheduleMode() {
   clearTimeout(modeTimer);
-  if (!gameVisible || linePending || storyScreen.hidden || currentDialog()) return;
+  if (!gameVisible || waitingForReply || linePending || storyScreen.hidden || currentDialog()) return;
   const node = activeStory[progress.id];
   if (node.choices || node.ending || (mode === 'skip' && !canSkip(progress, seen, activeStory))) {
     mode = '';
@@ -577,7 +578,7 @@ function setDialogueHidden(hidden) {
 }
 
 function step(fromTimer = false) {
-  if (!gameVisible || choiceTimer || linePending) return;
+  if (!gameVisible || waitingForReply || choiceTimer || linePending) return;
   if (hudHidden && !fromTimer) {
     setDialogueHidden(false);
     return;
@@ -599,12 +600,12 @@ function step(fromTimer = false) {
   renderLine();
 }
 
-function showStory(snapshot = null, playSeconds = 0, { keepPhoneOpen = false } = {}) {
+function showStory(snapshot = null, playSeconds = 0, { keepPhoneOpen = false, keepStage = false } = {}) {
   if (!keepPhoneOpen || !phoneDialog.open) currentDialog()?.close();
   setMode('');
   activeStory = storyFor(snapshot);
   progress = createProgress(snapshot, activeStory);
-  background.reset();
+  if (!keepStage) background.reset();
   linePending = false;
   hudHidden = false;
   priorPlaySeconds = playSeconds || 0;
@@ -665,7 +666,7 @@ function waitForFirstTavernReply() {
 function useButton(id, action) {
   const control = $(id);
   control.addEventListener('click', () => {
-    if (!choiceTimer || !storyScreen.contains(control)) action();
+    if ((!choiceTimer && !waitingForReply) || !storyScreen.contains(control)) action();
   });
 }
 function openDialog(dialog, parent = null) {
@@ -963,12 +964,12 @@ stageSurface.addEventListener('click', event => {
   if (!currentDialog() && !tavernReply?.contains(event.target) && !event.target.closest('button, input, select, dialog')) step();
 });
 stageSurface.addEventListener('auxclick', event => {
-  if (event.button !== 1 || currentDialog() || tavernReply?.contains(event.target)) return;
+  if (waitingForReply || event.button !== 1 || currentDialog() || tavernReply?.contains(event.target)) return;
   event.preventDefault();
   $('phone').click();
 });
 stageSurface.addEventListener('wheel', event => {
-  if (event.ctrlKey || event.deltaY >= 0 || currentDialog() || tavernReply?.contains(event.target)) return;
+  if (waitingForReply || event.ctrlKey || event.deltaY >= 0 || currentDialog() || tavernReply?.contains(event.target)) return;
   event.preventDefault();
   $('history').click();
 }, { passive: false });
@@ -983,7 +984,7 @@ document.addEventListener('contextmenu', event => {
   if (dialog) {
     event.preventDefault();
     requestDialogBack(dialog);
-  } else if (!storyScreen.hidden && stageSurface.contains(event.target) && !tavernReply?.contains(event.target)) {
+  } else if (!waitingForReply && !storyScreen.hidden && stageSurface.contains(event.target) && !tavernReply?.contains(event.target)) {
     event.preventDefault();
     setDialogueHidden(!hudHidden);
   }
@@ -999,6 +1000,7 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing || choiceTimer || storyScreen.hidden || currentDialog() ||
       event.altKey || event.metaKey || tavernReply?.contains(event.target)) return;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (waitingForReply && key !== 'Escape') return;
   if (key === 'q' || key === 'Control') {
     if (!forceSkipKey && !choiceTimer) {
       forceSkipKey = key;
@@ -1112,16 +1114,33 @@ if (inTavern) {
   if (fullscreenTavern) {
     let displayedFloor = undefined;
     let replyChatId = window.getSignalVnChatId?.();
+    function syncReplyWaiting(busy) {
+      waitingForReply = busy;
+      tavernReply?.setPending(busy);
+      for (const id of ['new-game', 'advance', 'system', 'auto', 'skip', 'phone']) $(id).disabled = busy;
+      refreshSaveButtons();
+      if (tavernStarted && !storyScreen.hidden) {
+        const canReply = canReplyTo(activeStory[progress.id]) && revealed;
+        if (busy) tavernReply?.show({ hasOptions: canReply && !choices.hidden });
+        else if (!canReply) tavernReply?.hide();
+      }
+      scheduleMode();
+    }
     function refreshFullscreen(event) {
       const next = readTavernFloor();
       const nextChatId = window.getSignalVnChatId?.();
-      if (replyChatId !== nextChatId) {
+      const sameChat = replyChatId === nextChatId;
+      if (!sameChat) {
         replyChatId = nextChatId;
         tavernReply?.resetDraft();
         if (!branchPending) showTitle();
       }
       if (event?.detail?.reset || displayedFloor === undefined ||
           displayedFloor?.messageId !== next?.messageId || displayedFloor?.text !== next?.text) {
+        const previousNode = sameChat && !event?.detail?.reset && !storyScreen.hidden &&
+          activeStory === floorStory && next?.messageId > displayedFloor?.messageId
+          ? activeStory[progress.id] : undefined;
+        const elapsed = previousNode ? priorPlaySeconds + (performance.now() - resumedAt) / 1000 : 0;
         currentFloor = displayedFloor = next;
         storageKey = floorStorageKey(next);
         seen.clear();
@@ -1129,9 +1148,9 @@ if (inTavern) {
         if (Array.isArray(savedSeen)) savedSeen.forEach(id => seen.add(id));
         saves = createSaveSlots(read('saveArchive', null), read('save', null), read('quickSave', null));
         floorStory = null;
-        installFloorStory(next?.text);
+        installFloorStory(next?.text, previousNode);
         if (tavernStarted && !branchPending) {
-          if (floorStory) showStory(null, 0, { keepPhoneOpen: true });
+          if (floorStory) showStory(null, elapsed, { keepPhoneOpen: true, keepStage: Boolean(previousNode) });
           else waitForFirstTavernReply();
         }
       }
@@ -1139,8 +1158,8 @@ if (inTavern) {
       refreshTavernStatus();
     }
 
-    tavernReply?.setBusy(window.isSignalVnMessageBusy?.() === true);
-    addEventListener('signal-vn-submit-state', event => tavernReply?.setBusy(event.detail?.busy === true));
+    syncReplyWaiting(window.isSignalVnMessageBusy?.() === true);
+    addEventListener('signal-vn-submit-state', event => syncReplyWaiting(event.detail?.busy === true));
     addEventListener('signal-vn-floor-change', refreshFullscreen);
     addEventListener('signal-vn-open-title', showTitle);
     addEventListener('signal-vn-visibility', event => {

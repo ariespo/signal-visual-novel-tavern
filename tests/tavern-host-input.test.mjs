@@ -116,3 +116,47 @@ test('locks the native editor during game generation even if its draft is empty'
   await sent;
   assert.equal(bridge.state.textarea.readOnly, false);
 });
+
+test('holds busy until a reply newer than the submission baseline is handed off', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  let latest = 2;
+  const bridge = fixture({
+    getLastMessageId: () => latest,
+    append: async () => { latest = 3; },
+    waitForReply: ({ afterMessageId }) => {
+      assert.equal(afterMessageId, 2);
+      bridge.calls.push(['await-floor']);
+      return promise;
+    },
+  });
+  const sent = bridge.send('发言');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(bridge.isBusy(), true);
+  assert.deepEqual(bridge.calls, [['busy', true], ['generate', ''], ['await-floor']]);
+  resolve(true);
+  assert.deepEqual(await sent, { accepted: true });
+  assert.deepEqual(bridge.calls.at(-1), ['busy', false]);
+});
+
+test('unlocks after an accepted message when the host leaves no playable reply', async () => {
+  const bridge = fixture({ waitForReply: async () => false });
+  const response = await bridge.send('发言');
+  assert.equal(response.accepted, true);
+  assert.match(response.warning, /可播放/);
+  assert.equal(bridge.isBusy(), false);
+});
+
+test('waits for an external generation started during append without touching its composer', async () => {
+  let draftDuringReply;
+  const bridge = fixture({
+    append: async () => { bridge.state.busy = true; },
+    waitForReply: async () => {
+      draftDuringReply = [bridge.state.textarea.value, bridge.state.textarea.readOnly];
+      bridge.state.busy = false;
+      return true;
+    },
+  });
+  assert.deepEqual(await bridge.send('发言'), { accepted: true });
+  assert.deepEqual(draftDuringReply, ['原生草稿', false]);
+  assert.deepEqual(bridge.calls, [['busy', true], ['busy', false]]);
+});

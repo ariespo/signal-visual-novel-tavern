@@ -50,23 +50,27 @@ export function createTavernReply({ choices, send }) {
   let sendDirectly = false;
   let busy = false;
   let sending = false;
+  let pending = false;
   let draftVersion = 0;
   let notice = '';
 
+  const isLocked = () => busy || sending || pending;
+
   function syncControls() {
-    const disabled = busy || sending;
+    const disabled = isLocked();
     form.setAttribute('aria-busy', String(disabled));
     direct.setAttribute('aria-pressed', String(sendDirectly));
     draft.setAttribute('aria-pressed', String(!sendDirectly));
     direct.disabled = draft.disabled = input.readOnly = disabled;
     submitButton.disabled = disabled || !input.value.trim();
     for (const option of choices.querySelectorAll('button')) option.disabled = disabled;
-    const message = sending ? '正在发送…' : busy ? '正在生成回复…' : notice;
+    panel.toggleAttribute('data-pending', pending);
+    const message = pending ? '世界线加载中' : sending ? '正在发送…' : busy ? '正在生成回复…' : notice;
     if (status.textContent !== message) status.textContent = message;
   }
 
   async function submit(text, clearDraft) {
-    if (!text || busy || sending) return;
+    if (!text || isLocked()) return;
     const active = draftVersion;
     sending = true;
     notice = '';
@@ -76,7 +80,7 @@ export function createTavernReply({ choices, send }) {
       if (!result?.accepted) throw new Error('发送失败，请重试。');
       if (active === draftVersion) {
         if (clearDraft) input.value = '';
-        notice = result.warning || '';
+        if (result.warning) notice = result.warning;
       }
     } catch (error) {
       if (active === draftVersion) {
@@ -92,7 +96,7 @@ export function createTavernReply({ choices, send }) {
   }
 
   function choose(text) {
-    if (busy || sending || !text.trim()) return;
+    if (isLocked() || !text.trim()) return;
     if (sendDirectly) return submit(text, false);
 
     const newline = input.value && !input.value.endsWith('\n') ? '\n' : '';
@@ -150,9 +154,16 @@ export function createTavernReply({ choices, send }) {
       busy = Boolean(value);
       syncControls();
     },
+    setPending(value, message = '') {
+      if (value && !pending) notice = '';
+      pending = Boolean(value);
+      if (message) notice = message;
+      syncControls();
+    },
     resetDraft() {
       draftVersion++;
       sending = false;
+      pending = false;
       notice = '';
       input.value = '';
       syncControls();

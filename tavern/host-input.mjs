@@ -19,7 +19,7 @@ function holdNativeDraft(textarea) {
   };
 }
 
-export function createHostInput({ getChatId, getTextarea, isHostBusy, onBusy, append, getGenerate }) {
+export function createHostInput({ getChatId, getTextarea, isHostBusy, onBusy, append, getGenerate, getLastMessageId, waitForReply }) {
   let revision = 0;
   let pending = false;
   let disposed = false;
@@ -47,17 +47,22 @@ export function createHostInput({ getChatId, getTextarea, isHostBusy, onBusy, ap
 
     const originalRevision = revision;
     const sameChat = () => revision === originalRevision && getChatId() === chatId;
+    const afterMessageId = getLastMessageId?.();
     pending = true;
     refreshBusy();
     try {
       await append(text);
       if (disposed || !sameChat()) return { accepted: true, warning: '消息已写入原来的聊天。' };
-      const textarea = getTextarea();
+      const startGeneration = !isHostBusy();
+      if (!startGeneration && !waitForReply) return { accepted: true, warning: '消息已写入酒馆。请等待当前回复。' };
+      const textarea = startGeneration ? getTextarea() : null;
       const restoreDraft = holdNativeDraft(textarea);
       // Standard generation reads and clears the native composer, even for a pre-inserted message.
       try {
-        if (isHostBusy()) return { accepted: true, warning: '消息已写入酒馆。请等待当前回复。' };
-        await generate();
+        if (startGeneration) await generate();
+        if (waitForReply && !await waitForReply({ afterMessageId, active: () => !disposed && sameChat() })) {
+          return { accepted: true, warning: '消息已写入酒馆。暂未收到可播放的新回复。' };
+        }
         return { accepted: true };
       } catch {
         return { accepted: true, warning: '消息已写入酒馆。可返回聊天重试生成。' };

@@ -211,16 +211,16 @@ function maskElement(node, attribute) {
   };
 }
 
-function latestFloor() {
+function latestFloor(after = -1) {
   try {
     const last = getLastMessageId();
     if (!Number.isSafeInteger(last) || last < 0) return null;
-    for (let end = last; end >= 0; end -= 50) {
-      const start = Math.max(0, end - 49);
+    for (let end = last; end > after; end -= 50) {
+      const start = Math.max(after + 1, end - 49);
       const range = start === end ? end : `${start}-${end}`;
       const messages = getChatMessages(range, { role: 'assistant', hide_state: 'unhidden' });
       const floor = findPlayableTavernFloor(messages);
-      if (floor) return floor;
+      if (floor?.messageId > after) return floor;
     }
   } catch {
     // The host may swap or clear the message list while a chat is loading.
@@ -291,7 +291,9 @@ function mountGame() {
   const stopEvents = [];
   const characterId = getCharacterId();
   let activeChatId = getChatId();
-  let snapshot = latestFloor();
+  let nativeGenerating = doc.body.dataset.generating === 'true';
+  let generationActive = false;
+  let snapshot = nativeGenerating ? null : latestFloor();
   let chat;
   let composer;
   let nav;
@@ -305,14 +307,20 @@ function mountGame() {
   let pendingReset = false;
   let mvuReadTimeout = 0;
 
+  const isHostGenerating = () => generationActive || doc.body.dataset.generating === 'true';
   const hostInput = createHostInput({
     getChatId,
     getTextarea: () => doc.querySelector('#send_textarea'),
-    isHostBusy: () => doc.body.dataset.generating === 'true',
-    onBusy: busy => tellGame('signal-vn-submit-state', { busy }),
+    isHostBusy: isHostGenerating,
+    onBusy: busy => {
+      if (!busy) syncFloorNow();
+      tellGame('signal-vn-submit-state', { busy });
+    },
     append: typeof createChatMessages === 'function'
       ? message => createChatMessages([{ role: 'user', message }]) : null,
     getGenerate,
+    getLastMessageId: () => Math.max(snapshot?.messageId ?? -1, hostArchive.getLatestMessageId()),
+    waitForReply,
   });
   const hostArchive = createHostArchive({
     getChatId, getLastMessageId, getChatMessages, isBusy: hostInput.isBusy, runSlash: runNativeSlash,
@@ -325,6 +333,9 @@ function mountGame() {
     } else if (!chat?.isConnected || !composer?.isConnected || !nav?.isConnected) {
       scheduleLayout();
     }
+    const generating = doc.body.dataset.generating === 'true';
+    if (nativeGenerating && !generating) generationActive = false;
+    nativeGenerating = generating;
     hostInput.refreshBusy();
   });
   panel[disposeKey] = dispose;
@@ -449,8 +460,35 @@ function mountGame() {
     const reset = pendingReset || (id !== null && id !== activeChatId);
     pendingReset = false;
     if (id !== null) activeChatId = id;
-    snapshot = latestFloor();
+    if (reset) {
+      generationActive = false;
+      snapshot = isHostGenerating() ? null : latestFloor();
+    } else if (!hostInput.isBusy()) {
+      snapshot = latestFloor();
+    }
     tellGame('signal-vn-floor-change', { reset });
+  }
+
+  async function waitForReply({ afterMessageId, active }) {
+    // Some hosts finish generation before their final message is visible to TavernHelper.
+    let idleUntil;
+    while (active()) {
+      if (isHostGenerating()) {
+        idleUntil = undefined;
+      } else {
+        const reply = latestFloor(afterMessageId);
+        if (reply) {
+          snapshot = reply;
+          tellGame('signal-vn-floor-change', { reset: false });
+          return true;
+        }
+        const now = performance.now();
+        idleUntil ??= now + 1500;
+        if (now >= idleUntil) return false;
+      }
+      await new Promise(resolve => host.setTimeout(resolve, 50));
+    }
+    return false;
   }
 
   function scheduleFloor() {
@@ -471,10 +509,13 @@ function mountGame() {
     }
     const nextId = typeof id === 'string' && id ? id : getChatId();
     if (nextId !== activeChatId) {
+      pendingReset = true;
       if (nextId !== null) activeChatId = nextId;
+      generationActive = false;
       hostInput.chatChanged();
+    } else if (!hostInput.isBusy()) {
+      pendingReset = true;
     }
-    pendingReset = true;
     scheduleFloor();
     scheduleLayout();
   }
@@ -548,13 +589,22 @@ function mountGame() {
   const events = globalThis.tavern_events ?? {};
   for (const name of [events.MESSAGE_RECEIVED, events.MESSAGE_SENT, events.USER_MESSAGE_RENDERED,
     events.CHARACTER_MESSAGE_RENDERED, events.MESSAGE_SWIPED,
-    events.MESSAGE_UPDATED, events.MESSAGE_EDITED, events.MESSAGE_DELETED, events.GENERATION_ENDED,
+    events.MESSAGE_UPDATED, events.MESSAGE_EDITED, events.MESSAGE_DELETED,
     events.CHARACTER_FIRST_MESSAGE_SELECTED]) {
     subscribe(name, scheduleFloor);
   }
   subscribe(events.CHAT_CHANGED, chatChanged);
-  for (const name of [events.GENERATION_STARTED, events.GENERATION_STOPPED, events.GENERATION_ENDED]) {
-    subscribe(name, () => hostInput.refreshBusy());
+  subscribe(events.GENERATION_AFTER_COMMANDS || events.GENERATION_STARTED, (type, _params, dryRun) => {
+    if (dryRun || type === 'quiet') return;
+    generationActive = true;
+    hostInput.refreshBusy();
+  });
+  for (const name of [events.GENERATION_STOPPED, events.GENERATION_ENDED]) {
+    subscribe(name, () => {
+      generationActive = false;
+      scheduleFloor();
+      hostInput.refreshBusy();
+    });
   }
   if (globalThis.Mvu) attachMvu();
   else if (typeof waitGlobalInitialized === 'function') {

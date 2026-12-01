@@ -5,6 +5,7 @@ const distances = new Map([
 ]);
 const positions = new Map([['左', 38], ['中', 50], ['右', 62]]);
 const parameter = /^(服装|姿势|表情|动作|站位|远近)\s*[=＝]\s*(.*)$/u;
+const portraitStates = new WeakMap();
 
 function parseDialogue(fields, narration) {
   const params = new Map();
@@ -80,15 +81,15 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
   return { actor, state };
 }
 
-export function compileFloorScript(text, { scenes, music, roles, resolveExpression, resolveAction }) {
+export function compileFloorScript(text, { scenes, music, roles, resolveExpression, resolveAction }, previousNode) {
   const graph = {};
   const warnings = [];
-  const actorStates = new Map();
-  const visible = new Map();
+  let actorStates = portraitStates.get(previousNode) ?? new Map();
+  const visible = new Map(previousNode?.actors?.map(({ action, stopAction, ...actor }) => [actor.id, actor]));
   const replyOptions = [];
-  let scene = '';
-  let lastRenderedScene = '';
-  let track = '';
+  let scene = previousNode?.scene ?? '';
+  let lastRenderedScene = scene;
+  let track = previousNode?.music ?? '';
   let count = 0;
   let previous;
 
@@ -140,7 +141,7 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
       let actionId;
       if (role) {
         const { actor, state } = updatePortrait(role, actorStates.get(role.id), dialogue.params, resolveExpression, warn);
-        actorStates.set(role.id, state);
+        actorStates = new Map(actorStates).set(role.id, state);
         visible.set(role.id, actor);
         node.focus = role.id;
         if (action !== undefined && action !== '无') {
@@ -155,18 +156,22 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
         if (action === '无') return { ...actor, stopAction: true };
         return actionId ? { ...actor, action: actionId } : actor;
       });
+    } else if (previousNode && scene === previousNode.scene) {
+      node.actors = [...visible.values()];
     }
 
     const id = `floor-${++count}`;
     if (previous) previous.next = id;
     graph[id] = node;
+    portraitStates.set(node, actorStates);
     previous = node;
   }
 
   if (replyOptions.length) {
     if (!previous) {
-      previous = { text: '', scene, music: track, actors: [] };
+      previous = { text: '', scene, music: track, actors: scene === lastRenderedScene ? [...visible.values()] : [] };
       graph['floor-1'] = previous;
+      portraitStates.set(previous, actorStates);
     }
     previous.replyOptions = replyOptions.map(({ label }) => label);
   }

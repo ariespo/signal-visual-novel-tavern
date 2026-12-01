@@ -1,12 +1,14 @@
 import { floorOptions } from './floor-resources.mjs';
+import { compileFloorScript } from './floor-script.mjs';
 
 const hiddenMarkup = /<!--[\s\S]*?(?:-->|$)|<(UpdateVariable|think|thinking|analysis)(?=[\s/>])[^<>]*?(?:\/>|>[\s\S]*?(?:<\/\1\s*>|$))/gi;
 const vnPlayStart = /<VNPlay(?=[\s>])/i;
 const vnPlayBlock = /<VNPlay(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/VNPlay\s*>/i;
 const openingFloorFence = /^`{3,}(?:text|txt|plaintext)?[ \t]*\r?\n[ \t]*/iu;
+const playbackOptions = floorOptions({ characters: new Map() });
 const plainFloorNames = new Set([
   '场景', '音乐', '旁白', '选项', '冈部伦太郎', '岡部倫太郎', '冈伦', 'オカリン',
-  ...floorOptions({ characters: new Map() }).roles.keys(),
+  ...playbackOptions.roles.keys(),
 ].map(name => name.toLowerCase()));
 
 function floorText(message, requireFloorStart = false) {
@@ -32,7 +34,7 @@ export function findPlayableTavernFloor(source) {
     const messageId = reply.message_id;
     if (!Number.isSafeInteger(messageId) || messageId < 0 || (latest && messageId <= latest.messageId)) continue;
     const text = floorText(reply.message, true);
-    if (text && text.split('\n').some(line => !/^(?:场景|音乐)\s*\|/u.test(line))) {
+    if (text && compileFloorScript(text, playbackOptions).graph['floor-1']) {
       latest = { messageId, text };
     }
   }
