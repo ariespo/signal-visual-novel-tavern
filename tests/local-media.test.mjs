@@ -118,11 +118,19 @@ test('a missing launcher PNG responds with 404 without forwarding upstream', asy
 test('lists only permitted installed floor media and serves the requested audio slice', async () => {
   const mediaRoot = join(fixtureDirectory, 'floor');
   const directory = join(mediaRoot, 'music');
+  const sceneDirectory = join(mediaRoot, 'scenes');
   const trackPath = join(directory, 'music-bgm01.opus');
   const unknownPath = join(directory, 'music-bgm99.opus');
+  const sceneName = 'scene-bg001n4.webp';
+  const removedName = 'scene-bg017n1.webp';
+  const scenePath = join(sceneDirectory, sceneName);
+  const removedPath = join(sceneDirectory, removedName);
   const payload = Buffer.from('OggS test track');
-  await mkdir(directory, { recursive: true });
-  await Promise.all([writeFile(trackPath, payload), writeFile(unknownPath, payload)]);
+  await Promise.all([directory, sceneDirectory].map(path => mkdir(path, { recursive: true })));
+  await Promise.all([
+    writeFile(trackPath, payload), writeFile(unknownPath, payload),
+    writeFile(scenePath, 'fixture'), writeFile(removedPath, 'fixture'),
+  ]);
   const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, floorMediaRoot: mediaRoot });
   await start(server);
   try {
@@ -130,7 +138,9 @@ test('lists only permitted installed floor media and serves the requested audio 
     const headers = { Origin: tavernOrigin };
     const catalog = await httpRequest('/floor-media.json', { headers, server });
     assert.equal(catalog.status, 200);
-    assert.deepEqual(JSON.parse(catalog.body), ['music-bgm01.opus']);
+    assert.deepEqual(JSON.parse(catalog.body), ['music-bgm01.opus', sceneName]);
+    assert.equal((await httpRequest('/assets/local/' + sceneName, { headers, server })).status, 200);
+    assert.equal((await httpRequest('/assets/local/' + removedName, { headers, server })).status, 404);
     const path = '/assets/local/music-bgm01.opus';
     const sample = await httpRequest(path, { headers: { ...headers, Range: 'bytes=0-3' }, server });
     assert.equal(sample.status, 206);
@@ -143,8 +153,8 @@ test('lists only permitted installed floor media and serves the requested audio 
     assert.equal(upstreamRequests.length, requestCount);
   } finally {
     await new Promise(resolve => server.close(resolve));
-    await Promise.all([unlink(trackPath), unlink(unknownPath)]);
-    await rmdir(directory);
+    await Promise.all([trackPath, unknownPath, scenePath, removedPath].map(path => unlink(path)));
+    await Promise.all([rmdir(directory), rmdir(sceneDirectory)]);
     await rmdir(mediaRoot);
   }
 });

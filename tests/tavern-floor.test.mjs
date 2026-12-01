@@ -207,3 +207,21 @@ test('compiles the same background and track names that the LLM writes', () => {
   assert.deepEqual(nodes[1].actors.map(actor => actor.variant), ['c-lab-coat', 'ac-2']);
   assert.deepEqual(nodes[2].actors, []);
 });
+
+test('keeps the research rooftop and omits unused scene names from the Delta floor', () => {
+  const options = floorOptions({ characters: new Map() });
+  assert.equal(options.scenes.get('研究所天台-夜晚'), 'roof-night');
+  assert.ok(options.scenes.has('研究所休息区-夜晚'));
+  assert.ok(options.scenes.has('May Queen咖啡厅内'));
+  assert.ok(options.scenes.has('柳林神社'));
+
+  const removed = [
+    '研究所休息区另一陈设', '广播会馆楼顶卫星装置停放-白天',
+    '广播会馆楼顶卫星装置撞入屋面-夜晚', '广播会馆楼顶撞击残骸',
+  ];
+  const { graph, warnings } = compileFloorScript([
+    '场景|天台-夜晚', ...removed.map(name => `场景|${name}`), '旁白|夜风吹过。',
+  ].join('\n'), options);
+  assert.equal(graph['floor-1'].scene, 'roof-night');
+  assert.deepEqual(warnings.map(warning => warning.message), removed.map(name => `无法识别场景：${name}`));
+});
