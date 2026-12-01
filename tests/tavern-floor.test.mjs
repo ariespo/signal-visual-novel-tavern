@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileFloorScript } from '../game/floor-script.mjs';
-import { isTavernFloor, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
+import { findPlayableTavernFloor, isTavernFloor, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
 
 function addGlobals(t, globals) {
   for (const [name, value] of Object.entries(globals)) {
@@ -137,4 +137,45 @@ test('can read a floor after a transient TavernHelper startup error', (t) => {
   assert.equal(readTavernFloor(), null);
   ready = true;
   assert.equal(readTavernFloor().text, '旁白|灯亮了。');
+});
+
+test('selects the newest visible assistant floor by message ID', () => {
+  assert.deepEqual(findPlayableTavernFloor([
+    { message_id: 2, role: 'assistant', message: '旁白|旧楼层。' },
+    { message_id: 7, role: 'assistant', message: '<think>分析</think>\n```text\n场景|设备室\nKURISU|灯亮了。\n```' },
+    { message_id: 9, role: 'assistant', is_hidden: true, message: '旁白|隐藏楼层。' },
+    { message_id: 6, role: 'assistant', message: '旁白|更早的楼层。' },
+    { message_id: 10, role: 'system', message: '旁白|系统消息。' },
+    { message_id: 11, role: 'user', message: '旁白|用户消息。' },
+  ]), { messageId: 7, text: '场景|设备室\nKURISU|灯亮了。' });
+});
+
+test('selects a complete VNPlay block with an unlisted actor', () => {
+  assert.deepEqual(findPlayableTavernFloor([
+    { message_id: 0, role: 'assistant', message: '<VNPlay title="等待 > 收到">\n值班员|收到。\n</VNPlay>\n旁白|块外内容。' },
+    { message_id: 1, role: 'assistant', message: '<VNPlay>\n旁白|未完成。' },
+  ]), { messageId: 0, text: '值班员|收到。' });
+});
+
+test('reads the active raw swipe from each TavernHelper message', () => {
+  const swipes = ['换成普通回复 | 只有一个分隔符', '旁白|当前候选。'];
+  const reply = {
+    message_id: 2,
+    role: 'assistant',
+    message: swipes[1],
+    swipe_id: 1,
+    swipes,
+  };
+  assert.deepEqual(findPlayableTavernFloor([reply]), { messageId: 2, text: '旁白|当前候选。' });
+  assert.equal(findPlayableTavernFloor([{ ...reply, message: swipes[0], swipe_id: 0 }]), null);
+});
+
+test('does not treat prose, JSON, or Markdown tables with pipes as a playable floor', () => {
+  assert.equal(findPlayableTavernFloor([
+    { message_id: 0, role: 'assistant', message: '今天的议题 | 下一次会议' },
+    { message_id: 1, role: 'assistant', message: '{ "message": "旁白|灯亮了。" }' },
+    { message_id: 2, role: 'assistant', message: '| 旁白 | 内容 |\n| --- | --- |' },
+    { message_id: 3, role: 'assistant', message: '这是一个示例：\n旁白|灯亮了。' },
+    { message_id: 4, role: 'assistant', message: '<think><VNPlay>\n旁白|隐藏文本。\n</VNPlay></think>' },
+  ]), null);
 });

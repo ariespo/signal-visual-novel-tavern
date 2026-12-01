@@ -40,12 +40,21 @@ const dialogueHud = mountSourceDialogueHud({
 });
 
 const inTavern = isTavernFloor();
-const currentFloor = readTavernFloor();
-let floorSeed = 0;
-for (const letter of currentFloor?.text ?? '') floorSeed = Math.imul(floorSeed, 31) + letter.codePointAt(0) | 0;
-const storageKey = inTavern
-  ? 'signal-visual-novel/tavern/' + (currentFloor?.messageId ?? 'unknown') + '/' + floorSeed + '/'
-  : 'signal-visual-novel/public/v1/';
+const fullscreenTavern = inTavern && document.querySelector('[data-signal-vn]')?.dataset.vnMode === 'fullscreen';
+let currentFloor = readTavernFloor();
+let gameVisible = true;
+
+function floorStorageKey(floor) {
+  if (!inTavern) return 'signal-visual-novel/public/v1/';
+  let seed = 0;
+  const chat = typeof getSignalVnChatId === 'function' ? getSignalVnChatId() ?? '' : '';
+  for (const letter of (chat ? chat + '\n' : '') + (floor?.text ?? '')) {
+    seed = Math.imul(seed, 31) + letter.codePointAt(0) | 0;
+  }
+  return 'signal-visual-novel/tavern/' + (floor?.messageId ?? 'unknown') + '/' + seed + '/';
+}
+
+let storageKey = floorStorageKey(currentFloor);
 function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(storageKey + key)) ?? fallback;
@@ -124,21 +133,20 @@ const background = createBackgroundTransition($('background'));
 
 const isFloorSave = (snapshot) => snapshot?.trail?.[0] === 'floor-1';
 const storyFor = (snapshot) => snapshot ? (isFloorSave(snapshot) ? floorStory : story) : floorStory ?? story;
+function installFloorStory(text) {
+  if (!text) return false;
+  const { graph, warnings } = compileFloorScript(text, floorOptions(catalog));
+  if (warnings.length) console.warn('楼层播放提示', warnings);
+  if (!graph['floor-1']) return false;
+  floorStory = graph;
+  return true;
+}
+
 async function loadFloorStory() {
   try {
-    let text;
-    if (inTavern) {
-      text = readTavernFloor()?.text;
-    } else {
-      const response = await fetch(new URL('./demo-floor.txt', import.meta.url));
-      if (response.ok) text = await response.text();
-    }
-    if (!text) return false;
-    const { graph, warnings } = compileFloorScript(text, floorOptions(catalog));
-    if (warnings.length) console.warn('试玩文本提示', warnings);
-    if (!graph['floor-1']) return false;
-    floorStory = graph;
-    return true;
+    if (inTavern) return installFloorStory(readTavernFloor()?.text);
+    const response = await fetch(new URL('./demo-floor.txt', import.meta.url));
+    return response.ok && installFloorStory(await response.text());
   } catch (error) {
     console.warn('试玩文本载入失败', error);
     return false;
@@ -185,7 +193,7 @@ for (const [cue, role] of [
 
 function playSystemCue(cue) {
   const sound = systemSounds.get(cue);
-  if (!audioUnlocked || !sound?.volume) return;
+  if (!gameVisible || !audioUnlocked || !sound?.volume) return;
   sound.currentTime = 0;
   sound.play().catch(() => {});
 }
@@ -216,7 +224,8 @@ function playHistoryReplay(source) {
 }
 historyDialog.addEventListener('close', stopHistoryReplay);
 function syncVoice() {
-  if (stageVoice && audioUnlocked && !storyScreen.hidden && !currentDialog() && mode !== 'skip' && mode !== 'force-skip') {
+  if (gameVisible && stageVoice && audioUnlocked && !storyScreen.hidden && !currentDialog() &&
+      mode !== 'skip' && mode !== 'force-skip') {
     if (voicePlayer.paused && !voicePlayer.ended) voicePlayer.play().catch(() => {});
   } else {
     voicePlayer.pause();
@@ -245,6 +254,11 @@ function stopTextSpeech() {
 
 function syncAudio() {
   syncVoice();
+  if (!gameVisible) {
+    music.pause();
+    storyMusic.stop();
+    return;
+  }
   if (title.hidden) {
     music.pause();
     const track = tracks.get(activeStory[progress.id].music ?? 'bgm03') ?? '';
@@ -303,7 +317,7 @@ function syncStage() {
   presentation.render(activeStory[progress.id], {
     cue: stageCue,
     animate: !settings.reduceMotion && !reducedMotion.matches,
-    audio: audioUnlocked,
+    audio: gameVisible && audioUnlocked,
     volume: music.volume,
     voice: stageVoice,
     textSpeech: stageTextSpeech,
@@ -361,7 +375,7 @@ function setMode(value) {
 
 function scheduleMode() {
   clearTimeout(modeTimer);
-  if (linePending || storyScreen.hidden || currentDialog()) return;
+  if (!gameVisible || linePending || storyScreen.hidden || currentDialog()) return;
   const node = activeStory[progress.id];
   if (node.choices || node.ending || (mode === 'skip' && !canSkip(progress, seen, activeStory))) {
     mode = '';
@@ -380,8 +394,9 @@ function revealLine() {
   clearInterval(textTimer);
   line.textContent = node.text;
   document.getElementById('spoken-dialogue').textContent = node.speaker ? node.speaker + '：' + node.text : node.text;
-  advanceButton.setAttribute('aria-label', node.ending ? '返回标题' : '继续对话');
-  marker.textContent = node.ending ? '返回标题 ↵' : '';
+  const endLabel = fullscreenTavern ? '等待下一条回复' : '返回标题';
+  advanceButton.setAttribute('aria-label', node.ending ? endLabel : '继续对话');
+  marker.textContent = node.ending ? endLabel + (fullscreenTavern ? '' : ' ↵') : '';
   dialogueHud.update({
     speaker: node.speaker, waiting: !node.choices, ending: Boolean(node.ending), visible: !hudHidden && node.hud?.visible !== false,
   });
@@ -423,7 +438,7 @@ async function renderLine(instant = false) {
   prepareVoice(speaking || null);
   if (speaking?.speaker && speaking.focus && !stageVoice) {
     stageTextSpeech = createTextSpeech(speaking.focus, speaking.text);
-    stageTextSpeech.pause(Boolean(currentDialog()));
+    stageTextSpeech.pause(!gameVisible || Boolean(currentDialog()));
   }
   syncAudio();
   syncStage();
@@ -503,7 +518,7 @@ function setDialogueHidden(hidden) {
 }
 
 function step(fromTimer = false) {
-  if (choiceTimer || linePending) return;
+  if (!gameVisible || choiceTimer || linePending) return;
   if (hudHidden && !fromTimer) {
     setDialogueHidden(false);
     return;
@@ -516,6 +531,7 @@ function step(fromTimer = false) {
     return;
   }
   if (node.ending) {
+    if (fullscreenTavern) return;
     showTitle();
     return;
   }
@@ -607,7 +623,7 @@ function refreshDialogState() {
   $('phone').setAttribute('aria-expanded', String($('phone-dialog').open));
   syncAudio();
   if (stageTextSpeech) {
-    stageTextSpeech.pause(Boolean(currentDialog()));
+    stageTextSpeech.pause(!gameVisible || Boolean(currentDialog()));
     syncStage();
   }
   scheduleMode();
@@ -962,15 +978,56 @@ if (inTavern) {
     status.hidden = !status.textContent;
   }
 
-  refreshTavernStatus();
-  if (typeof waitGlobalInitialized === 'function') {
-    Promise.resolve(waitGlobalInitialized('Mvu')).then(refreshTavernStatus, () => {});
-  }
-  if (typeof eventOn === 'function' && typeof tavern_events === 'object') {
+  if (fullscreenTavern) {
+    const waiting = document.createElement('p');
+    waiting.className = 'tavern-vn-waiting';
+    waiting.textContent = '在酒馆输入框发送行动，AI 的演出回复会在这里播放。';
+    title.append(waiting);
+
+    let displayedFloor = undefined;
+    function refreshFullscreen(event) {
+      const next = readTavernFloor();
+      if (event?.detail?.reset || displayedFloor === undefined ||
+          displayedFloor?.messageId !== next?.messageId || displayedFloor?.text !== next?.text) {
+        currentFloor = displayedFloor = next;
+        storageKey = floorStorageKey(next);
+        seen.clear();
+        const savedSeen = read('seen', []);
+        if (Array.isArray(savedSeen)) savedSeen.forEach(id => seen.add(id));
+        saves = createSaveSlots(read('saveArchive', null), read('save', null), read('quickSave', null));
+        floorStory = null;
+        waiting.hidden = installFloorStory(next?.text);
+        refreshSaveButtons();
+        if (floorStory) showStory();
+        else if (!storyScreen.hidden) showTitle();
+      }
+      refreshTavernStatus();
+    }
+
+    addEventListener('signal-vn-floor-change', refreshFullscreen);
+    addEventListener('signal-vn-visibility', event => {
+      gameVisible = event.detail?.visible !== false;
+      if (!gameVisible) {
+        stopHistoryReplay();
+        for (const sound of systemSounds.values()) sound.pause();
+      }
+      stageTextSpeech?.pause(!gameVisible || Boolean(currentDialog()));
+      if (!storyScreen.hidden) syncStage();
+      syncAudio();
+      scheduleMode();
+    });
+    refreshFullscreen();
+  } else if (typeof eventOn === 'function' && typeof tavern_events === 'object') {
     for (const event of [tavern_events.MESSAGE_UPDATED, tavern_events.MESSAGE_SWIPED].filter(Boolean)) {
       const subscription = eventOn(event, refreshTavernStatus);
       if (subscription?.stop) addEventListener('pagehide', () => subscription.stop(), { once: true });
     }
   }
-  if (await loadFloorStory()) showStory();
+  if (typeof waitGlobalInitialized === 'function') {
+    Promise.resolve(waitGlobalInitialized('Mvu')).then(refreshTavernStatus, () => {});
+  }
+  if (!fullscreenTavern) {
+    refreshTavernStatus();
+    if (await loadFloorStory()) showStory();
+  }
 }

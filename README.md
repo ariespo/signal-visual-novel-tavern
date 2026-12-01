@@ -1,8 +1,16 @@
 # 回声调度室 · 酒馆前端
 
-在 SillyTavern 或 TauriTavern 的角色消息楼层播放视觉小说格式输出。发布仓库提供前端代码，原版媒体由用户现有的本地资源服务加载。如果媒体不可用，仍可播放文字和旁白。
+在 SillyTavern 或 TauriTavern 播放角色卡的视觉小说格式输出。发布仓库提供前端代码，原版媒体由用户现有的本地资源服务加载。如果媒体不可用，仍可播放文字和旁白。
 
-## 酒馆正则
+## 角色脚本 · 舞台模式
+
+1. 到酒馆助手的「脚本库」，在当前角色卡的「角色脚本」范围内新增脚本，命名「回声调度室 · 游戏模式」。
+2. 复制 [fullscreen-loader.txt](tavern/fullscreen-loader.txt) 的完整内容，启用脚本并允许此角色卡运行角色脚本。
+3. 关闭原先的「回声调度室 · 楼层播放器」显示正则。舞台脚本会直接读取该角色卡里最新一条可播放的 AI 回复。
+
+舞台占用酒馆中间区域，酒馆顶部工具和底部输入框可继续使用。右上角「返回聊天」可临时还原消息，使用「打开游戏」回到当前舞台。切换聊天时会更新当前剧情，离开卡片或停用角色脚本时还原原界面。舞台继续使用前一版的楼层文本和 MVU 规范。 [酒馆助手脚本库](https://n0vi028.github.io/JS-Slash-Runner-Doc/guide/基本用法/脚本库.html)
+
+## 酒馆正则 · 楼层模式
 
 1. 安装兼容当前酒馆版本的酒馆助手，并开启其「渲染器」。为当前角色卡创建一条作用域正则，命名「回声调度室 · 楼层播放器」。
 2. 查找内容复制 [find.txt](tavern/find.txt)，替换内容复制 [replace.txt](tavern/replace.txt)。三反引号在替换内容内。
@@ -28,6 +36,6 @@
 node tools/local-media.mjs
 ```
 
-默认媒体接口为 `http://127.0.0.1:47842/`，上游为 `http://127.0.0.1:47841`。可用 `VN_MEDIA_UPSTREAM`、`VN_MEDIA_PORT` 和 `VN_MEDIA_ORIGINS` 指定本机资源源、端口和酒馆来源。默认支持 Windows TauriTavern 的 `http://tauri.localhost`，以及 `http://127.0.0.1:8000`、`http://localhost:8000`。删除替换内容中的 `data-vn-media-base` 可直接使用纯文字版。原版素材与本机生成的图集留在游戏资源端。
+默认媒体接口为 `http://127.0.0.1:47842/`，上游为 `http://127.0.0.1:47841`。可用 `VN_MEDIA_UPSTREAM`、`VN_MEDIA_PORT` 和 `VN_MEDIA_ORIGINS` 指定本机资源源、端口和酒馆来源。默认支持 Windows TauriTavern 的 `http://tauri.localhost`，以及 `http://127.0.0.1:8000`、`http://localhost:8000`。原版素材与本机生成的图集留在游戏资源端。
 
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。
