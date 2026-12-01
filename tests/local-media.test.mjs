@@ -49,6 +49,11 @@ before(async () => {
 
   upstream = createServer((incoming, response) => {
     upstreamRequests.push({ url: incoming.url, method: incoming.method, headers: incoming.headers });
+    if (incoming.url === '/assets/local/hud-source-font.otf') {
+      response.writeHead(200, { 'Content-Type': 'font/otf' });
+      response.end('font fixture');
+      return;
+    }
     if (incoming.url.startsWith('/assets/local/')) {
       const partial = incoming.headers.range === 'bytes=1-2';
       response.writeHead(partial ? 206 : 200, {
@@ -179,6 +184,30 @@ test('bridges catalog GET and HEAD requests for the configured origin', async ()
   assert.equal(head.body, '');
   assert.equal(upstreamRequests.at(-1).method, 'HEAD');
   assert.equal(upstreamRequests.at(-1).url, '/portrait-performance?' + portraitQuery);
+});
+
+test('serves the character catalog, font and stills to Chrome Tavern on port 8009', async () => {
+  for (const origin of ['http://127.0.0.1:8009', 'http://localhost:8009']) {
+    const headers = { Origin: origin };
+    const catalog = await httpRequest('/assets/imported/characters/index.json', { headers });
+    assert.equal(catalog.status, 200, origin);
+    assert.equal(catalog.headers['access-control-allow-origin'], origin);
+
+    const font = await httpRequest('/assets/local/hud-source-font.otf', { headers });
+    assert.equal(font.status, 200);
+    assert.equal(font.headers['access-control-allow-origin'], origin);
+    assert.equal(font.headers['content-type'], 'font/otf');
+    assert.equal(font.body, 'font fixture');
+
+    const portrait = await httpRequest('/assets/imported/characters/kurisu/c-lab-coat/still.webp', {
+      headers: { Referer: origin + '/', 'Sec-Fetch-Site': 'same-site' },
+    });
+    assert.equal(portrait.status, 200);
+    assert.equal(portrait.headers['content-type'], 'image/webp');
+  }
+  const otherPort = await httpRequest('/assets.json', { headers: { Origin: 'http://127.0.0.1:8010' } });
+  assert.equal(otherPort.status, 403);
+  assert.equal(otherPort.headers['access-control-allow-origin'], undefined);
 });
 
 test('routes high-detail requests to the local renderer and rejects unknown detail values', async () => {

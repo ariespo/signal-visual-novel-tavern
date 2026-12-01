@@ -7,7 +7,11 @@ import { createPortraitDetail } from './portrait-detail.mjs';
 const HOST = '127.0.0.1';
 const PORT = 47842;
 const UPSTREAM = 'http://127.0.0.1:47841';
-const ORIGINS = 'http://127.0.0.1:8000,http://localhost:8000,http://tauri.localhost';
+const ORIGINS = [
+  'http://tauri.localhost',
+  'http://127.0.0.1:8000', 'http://localhost:8000',
+  'http://127.0.0.1:8009', 'http://localhost:8009',
+].join(',');
 const LAUNCHER_ART = new URL('../.local/launcher-art.png', import.meta.url);
 
 const catalogRoutes = new Set(['/assets.json', '/portrait-performances.json', '/stage-effects.json']);

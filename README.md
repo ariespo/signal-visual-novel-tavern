@@ -40,7 +40,7 @@
 node tools/local-media.mjs
 ```
 
-默认媒体接口为 `http://127.0.0.1:47842/`，上游为 `http://127.0.0.1:47841`。可用 `VN_MEDIA_UPSTREAM`、`VN_MEDIA_PORT` 和 `VN_MEDIA_ORIGINS` 指定本机资源源、端口和酒馆来源。默认支持 Windows TauriTavern 的 `http://tauri.localhost`，以及 `http://127.0.0.1:8000`、`http://localhost:8000`。原版素材与本机生成的图集留在游戏资源端。
+默认媒体接口为 `http://127.0.0.1:47842/`，上游为 `http://127.0.0.1:47841`。默认支持 Windows TauriTavern 的 `http://tauri.localhost`，以及浏览器酒馆在 `127.0.0.1` 或 `localhost` 上的 HTTP 端口 `8000` 和 `8009`。可用 `VN_MEDIA_UPSTREAM` 和 `VN_MEDIA_PORT` 指定本机资源源和桥接端口。自定义酒馆来源时，用 `VN_MEDIA_ORIGINS` 提供以逗号分隔的完整来源列表。原版素材与本机生成的图集留在游戏资源端。
 
 全宽舞台的封面从本机媒体桥读取。将封面 PNG 放在该仓库本地的 `.local/launcher-art.png`。图片放在 Git 忽略的目录。未配置图片时，入口仍可显示标题并打开游戏。
 
