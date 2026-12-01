@@ -14,6 +14,7 @@ const entry = new URL('../tavern-entry.mjs', import.meta.url).href;
 const css = `
   #chat[${CHAT_MASK}] {
     visibility: hidden !important;
+    opacity: 0 !important;
     pointer-events: none !important;
   }
   #${PANEL_ID} {
@@ -291,7 +292,7 @@ function mountGame() {
   }
 
   function maskChat() {
-    if (!chat || restoreMask || panel.hidden) return;
+    if (!chat || restoreMask) return;
     const keepInert = chat.inert;
     const keepAria = chat.getAttribute('aria-hidden');
     const keepMask = chat.getAttribute(CHAT_MASK);
@@ -350,7 +351,7 @@ function mountGame() {
     panel.hidden = view !== 'game' || !room;
     launcher.hidden = view !== 'launcher' || !room || availableHeight < 104;
     revealLauncher.hidden = view !== 'chat' || !room;
-    if (panel.hidden) restoreMask?.();
+    if (panel.hidden && launcher.hidden) restoreMask?.();
     else maskChat();
     if (wasVisible !== !panel.hidden) tellGame('signal-vn-visibility', { visible: !panel.hidden });
   }
@@ -432,7 +433,7 @@ function mountGame() {
   }
 
   const { signal } = layoutEvents;
-  close.addEventListener('click', () => setView('launcher'), { signal });
+  close.addEventListener('click', () => setView('chat'), { signal });
   open.addEventListener('click', () => setView('game'), { signal });
   hideLauncher.addEventListener('click', () => setView('chat'), { signal });
   revealLauncher.addEventListener('click', () => setView('launcher'), { signal });
@@ -443,9 +444,9 @@ function mountGame() {
     tellGame('signal-vn-visibility', { visible: !panel.hidden });
   }, { signal });
   doc.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !doc.querySelector('dialog[open]')) {
-      if (!panel.hidden) setView('launcher');
-      else if (!launcher.hidden) setView('chat');
+    if (event.key === 'Escape' && !event.defaultPrevented && (!panel.hidden || !launcher.hidden)
+      && !doc.querySelector('dialog[open]')) {
+      setView('chat');
     }
   }, { signal });
   host.addEventListener('resize', scheduleLayout, { signal });
