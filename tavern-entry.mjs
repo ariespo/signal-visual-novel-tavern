@@ -26,9 +26,8 @@ function loadStyleMedia() {
   }
 }
 
-async function waitForTitleArt(title) {
-  const image = title.querySelector('#title-art');
-  if (image.hidden) return;
+async function decodeTitleImage(image) {
+  if (image.hidden) return false;
 
   let timeout;
   const decoded = await Promise.race([
@@ -39,6 +38,20 @@ async function waitForTitleArt(title) {
   if (!decoded) {
     image.hidden = true;
     image.removeAttribute('src');
+  }
+  return decoded;
+}
+
+async function waitForTitleArt(title) {
+  const wordmark = title.querySelector('.title-wordmark-art');
+  const [, english, chinese] = await Promise.all([
+    decodeTitleImage(title.querySelector('#title-art')),
+    decodeTitleImage(wordmark.querySelector('#title-wordmark-en')),
+    decodeTitleImage(wordmark.querySelector('#title-subtitle-zh')),
+  ]);
+  if (english && chinese) {
+    title.querySelector('.title-wordmark-text').classList.add('visually-hidden');
+    wordmark.hidden = false;
   }
 }
 

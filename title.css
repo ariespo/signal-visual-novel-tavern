@@ -14,6 +14,23 @@
   text-align: center;
   color: #ffe6b6;
 }
+.title-wordmark-text, .title-wordmark-art {
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+}
+.title-wordmark-art {
+  width: min(100%, 63rem);
+  gap: clamp(.15rem, .8vw, .7rem);
+  pointer-events: none;
+}
+.title-wordmark-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.title-wordmark-art #title-subtitle-zh { width: 62%; }
+
 .title-wordmark #game-title {
   margin: 0;
   font-family: "Noto Serif SC", "Songti SC", SimSun, "Microsoft YaHei", serif;
@@ -129,6 +146,7 @@
   .title-screen:has(#title-art:not([hidden]))::after {
     background: linear-gradient(transparent 5%, #120b0c32 50%, #130e1280);
   }
+  .title-wordmark { width: 100%; }
   .title-content .title-menu button { min-height: 44px; }
 }
 

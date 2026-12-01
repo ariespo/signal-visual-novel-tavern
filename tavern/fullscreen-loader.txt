@@ -1,2 +1,2 @@
 // fullscreen.mjs 在 pagehide 时自行清理，并恢复原消息区。
-import 'https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.7.0/tavern/fullscreen.mjs';
+import 'https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.7.1/tavern/fullscreen.mjs';
