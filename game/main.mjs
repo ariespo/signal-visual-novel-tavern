@@ -16,6 +16,8 @@ import { mountNativeTips } from './native-tips.mjs';
 import { createSaveSlots, writeSaveSlot } from './save-slots.mjs';
 import { compileFloorScript } from './floor-script.mjs';
 import { floorOptions } from './floor-resources.mjs';
+import { floorMusicNameCatalog } from './floor-music.mjs';
+import { floorSceneAssets } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
@@ -108,16 +110,20 @@ async function jsonOr(url, fallback) {
   }
 }
 
-const [mediaFiles, portraits, effects, bundled, portraitPerformances, portraitSupply] = await Promise.all([
-  jsonOr('/assets.json', []),
+const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply] = await Promise.all([
+  jsonOr('/assets.json', []), jsonOr('/floor-media.json', []),
   jsonOr('/assets/imported/characters/index.json', {}),
   jsonOr('/assets/imported/effects/index.json', {}),
   jsonOr('/stage-effects.json', {}),
   jsonOr('/portrait-performances.json', {}),
   jsonOr('/portrait-performance', {}),
 ]);
+const mediaFiles = new Set([
+  ...(Array.isArray(upstreamMedia) ? upstreamMedia : []),
+  ...(Array.isArray(floorMedia) ? floorMedia : []),
+]);
 const catalog = createStageCatalog({
-  local: mediaFiles, characters: portraits.characters, effects: effects.effects,
+  local: [...mediaFiles], characters: portraits.characters, effects: effects.effects,
   bundledEffects: bundled.effects,
   performances: portraitPerformances.entries,
   loadPerformance: portraitSupply.available ? async (character, variant, expression, action) => {
@@ -157,20 +163,16 @@ if ([...saves.manual, ...saves.quick].some(entry => isFloorSave(entry?.snapshot)
 
 function media(role, extensions) {
   const match = extensions.map((extension) => role + '.' + extension)
-    .find((name) => mediaFiles.includes(name));
+    .find((name) => mediaFiles.has(name));
   return match ? assetUrl('/assets/local/' + match) : '';
 }
 
 const images = ['png', 'webp', 'jpg'];
 const audioFormats = ['opus', 'flac', 'ogg', 'mp3', 'wav'];
-const backgrounds = new Map([
-  ['workshop', 'background-lab'], ['rooftop', 'background-rooftop'],
-  ['roof-evening', 'background-rooftop-evening'], ['roof-night', 'background-rooftop-night'],
-]);
 function sceneImage(scene) {
-  return media(backgrounds.get(scene) ?? 'background-lab', images);
+  return media(floorSceneAssets.get(scene) ?? 'background-lab', images);
 }
-const tracks = new Map([['bgm03', media('scene-music', audioFormats)], ['bgm09', media('story-bgm09', audioFormats)]]);
+const tracks = new Map(floorMusicNameCatalog.map(({ id, asset }) => [id, media(asset, audioFormats)]));
 const titleSound = media('title-audio', audioFormats) || media('title-music', audioFormats);
 const titlePoster = media('title-poster', images);
 const music = new Audio();

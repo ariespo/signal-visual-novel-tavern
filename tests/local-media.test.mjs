@@ -115,6 +115,40 @@ test('a missing launcher PNG responds with 404 without forwarding upstream', asy
   }
 });
 
+test('lists only permitted installed floor media and serves the requested audio slice', async () => {
+  const mediaRoot = join(fixtureDirectory, 'floor');
+  const directory = join(mediaRoot, 'music');
+  const trackPath = join(directory, 'music-bgm01.opus');
+  const unknownPath = join(directory, 'music-bgm99.opus');
+  const payload = Buffer.from('OggS test track');
+  await mkdir(directory, { recursive: true });
+  await Promise.all([writeFile(trackPath, payload), writeFile(unknownPath, payload)]);
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, floorMediaRoot: mediaRoot });
+  await start(server);
+  try {
+    const requestCount = upstreamRequests.length;
+    const headers = { Origin: tavernOrigin };
+    const catalog = await httpRequest('/floor-media.json', { headers, server });
+    assert.equal(catalog.status, 200);
+    assert.deepEqual(JSON.parse(catalog.body), ['music-bgm01.opus']);
+    const path = '/assets/local/music-bgm01.opus';
+    const sample = await httpRequest(path, { headers: { ...headers, Range: 'bytes=0-3' }, server });
+    assert.equal(sample.status, 206);
+    assert.equal(sample.headers['content-type'], 'audio/ogg');
+    assert.equal(sample.headers['content-range'], `bytes 0-3/${payload.length}`);
+    assert.equal(sample.body, 'OggS');
+    assert.equal((await httpRequest(path, { headers, method: 'HEAD', server })).bytes.length, 0);
+    assert.equal((await httpRequest(path, { headers: { ...headers, Range: 'bytes=999-' }, server })).status, 416);
+    assert.equal((await httpRequest('/assets/local/music-bgm99.opus', { headers, server })).status, 404);
+    assert.equal(upstreamRequests.length, requestCount);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all([unlink(trackPath), unlink(unknownPath)]);
+    await rmdir(directory);
+    await rmdir(mediaRoot);
+  }
+});
+
 test('bridges catalog GET and HEAD requests for the configured origin', async () => {
   const headers = { Origin: tavernOrigin, Cookie: 'session=secret', Authorization: 'secret' };
   const result = await httpRequest('/assets.json', { headers });

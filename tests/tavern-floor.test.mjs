@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { floorOptions } from '../game/floor-resources.mjs';
 import { compileFloorScript } from '../game/floor-script.mjs';
 import { findPlayableTavernFloor, isTavernFloor, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
 
@@ -178,4 +179,31 @@ test('does not treat prose, JSON, or Markdown tables with pipes as a playable fl
     { message_id: 3, role: 'assistant', message: '这是一个示例：\n旁白|灯亮了。' },
     { message_id: 4, role: 'assistant', message: '<think><VNPlay>\n旁白|隐藏文本。\n</VNPlay></think>' },
   ]), null);
+});
+
+test('compiles the same background and track names that the LLM writes', () => {
+  const options = floorOptions({ characters: new Map() });
+  const { graph, warnings } = compileFloorScript([
+    '场景|设备室',
+    '音乐|研究所日常',
+    '牧濑红莉栖|服装=白大褂|姿势=C|站位=左|我先核对一下。',
+    '场景|实验室',
+    '音乐|bgm03',
+    '椎名真由理|服装=女仆装|姿势=AC|站位=右|我也来帮忙。',
+    '场景|天台-白天',
+    '旁白|她们推开了天台的铁门。',
+    '场景|天台-夕阳',
+    '旁白|最后一班电车经过。',
+    '场景|天台-夜晚',
+    '音乐|天台夜曲',
+    '旁白|楼下的灯都亮了。',
+    '音乐|无',
+    '旁白|四周安静了下来。',
+  ].join('\n'), options);
+  assert.deepEqual(warnings, []);
+  const nodes = Object.values(graph);
+  assert.deepEqual(nodes.map(node => node.scene), ['workshop', 'workshop', 'rooftop', 'roof-evening', 'roof-night', 'roof-night']);
+  assert.deepEqual(nodes.map(node => node.music), ['bgm03', 'bgm03', 'bgm03', 'bgm03', 'bgm09', '']);
+  assert.deepEqual(nodes[1].actors.map(actor => actor.variant), ['c-lab-coat', 'ac-2']);
+  assert.deepEqual(nodes[2].actors, []);
 });

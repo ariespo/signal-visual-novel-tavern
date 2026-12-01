@@ -122,7 +122,7 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
     const node = { text: dialogue.text, scene, music: track, actors: [] };
     if (!narration) {
       node.speaker = name;
-      const role = roles.get(name);
+      const role = roles.get(name) ?? roles.get(name.toLowerCase());
       const action = dialogue.params.get('动作');
       let actionId;
       if (role) {

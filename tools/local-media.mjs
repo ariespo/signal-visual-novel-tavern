@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { createFloorMedia } from './floor-media.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 47842;
@@ -162,9 +163,10 @@ async function serveLauncherArt(file, method, outgoing) {
   outgoing.end(method === 'HEAD' ? undefined : bytes);
 }
 
-export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART } = {}) {
+export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART, floorMediaRoot } = {}) {
   const source = loopbackUpstream(upstream);
   const allowed = allowedOrigins(origins);
+  const floorMedia = createFloorMedia(floorMediaRoot);
   const server = createServer((incoming, outgoing) => {
     outgoing.setHeader('Vary', 'Origin');
     outgoing.setHeader('Cache-Control', 'no-store');
@@ -193,8 +195,8 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
       return;
     }
 
-    const route = isPortrait || catalogRoutes.has(pathname)
-      ? { path: pathname, kind: 'catalog' } : mediaRoute(pathname);
+    const route = floorMedia.handles(pathname) ? { kind: 'floor' }
+      : isPortrait || catalogRoutes.has(pathname) ? { path: pathname, kind: 'catalog' } : mediaRoute(pathname);
     if (!route) {
       outgoing.writeHead(404).end();
       return;
@@ -210,6 +212,13 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
     }
     if (route.kind === 'launcher') {
       void serveLauncherArt(launcherArt, method, outgoing);
+      return;
+    }
+    if (route.kind === 'floor') {
+      floorMedia.serve(pathname, incoming, outgoing).catch(() => {
+        if (outgoing.headersSent) outgoing.destroy();
+        else outgoing.writeHead(500).end();
+      });
       return;
     }
     proxy(source, route.path + query, route.kind, incoming, outgoing);
