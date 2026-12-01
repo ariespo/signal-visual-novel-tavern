@@ -169,64 +169,147 @@ dialog.native-story-dialog {
   font-size: 35px;
 }
 
+.tavern-phone {
+  width: min(calc(100% - 1rem), 81svh, 44rem);
+  max-height: none;
+  aspect-ratio: 994 / 1110;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #242d20;
+  color-scheme: light;
+  opacity: 0;
+  transform: translateY(100%);
+  transition: transform 250ms ease-in, opacity 220ms ease-in, display 250ms allow-discrete, overlay 250ms allow-discrete;
+}
 .tavern-phone[open] {
+  opacity: 1;
+  transform: none;
+  animation: phone-handset-enter 450ms both;
+}
+.tavern-phone::backdrop {
+  background: #111817b8 var(--phone-backdrop, none) center / cover no-repeat;
+  opacity: 0;
+  transition: opacity 240ms, display 240ms allow-discrete, overlay 240ms allow-discrete;
+}
+.tavern-phone[open]::backdrop { opacity: .82; }
+@starting-style {
+  .tavern-phone[open]::backdrop { opacity: 0; }
+}
+@keyframes phone-handset-enter {
+  0% { transform: translateY(105%); animation-timing-function: cubic-bezier(.19, .6, .3, 1); }
+  70% { transform: translateY(-3%); animation-timing-function: ease-out; }
+  100% { transform: none; }
+}
+.phone-status-art {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  background: linear-gradient(90deg, #ba4049 0 5%, #242926 5% 95%, #ba4049 95%);
+}
+.tavern-phone[data-phone-case] .phone-status-art { background: transparent; }
+.phone-status-screen {
+  position: absolute;
+  inset: max(15.2%, 2.85rem) 11.6% max(4.95%, 1.45rem);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
-  gap: .85rem;
-  max-height: min(85svh, 44rem);
-  padding: clamp(.75rem, 4vw, 1.35rem);
-  overflow: hidden;
-  background: #172731;
-  border-color: #536c79;
+  gap: clamp(.25rem, 1.2vw, .7rem);
+  padding: .25rem clamp(.5rem, 1.65vw, 1.1rem) .15rem;
+  background: #c8d9cb;
 }
+.tavern-phone[data-phone-lcd] .phone-status-screen { background: transparent; }
+.tavern-phone .dialog-heading { gap: .4rem; }
+.tavern-phone h2 { font-size: clamp(1rem, 2.3vw, 1.7rem); }
 .tavern-phone .dialog-heading button {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: .25rem .5rem;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: .1rem .5rem;
+  border-color: #52665470;
+  border-radius: 0;
+  line-height: 1;
 }
-.tavern-phone #phone-empty {
-  margin: 0;
-  color: #c4d4dc;
-}
+.tavern-phone #phone-empty { margin: 0; }
 .phone-contacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .4rem;
-  max-height: 30svh;
-  padding: .2rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-height: 25svh;
   overflow: auto;
+  border-block: 1px solid #4a625879;
 }
 .phone-contacts button {
-  min-height: 2.5rem;
-  padding: .4rem .7rem;
+  min-height: 2.1rem;
+  padding: .24rem .25rem;
   overflow-wrap: anywhere;
-  border-color: #526773;
+  border-radius: 0;
+  font-size: clamp(.875rem, 1.6vw, 1.12rem);
 }
+.tavern-phone button:hover { background-color: #455c4129; }
 .phone-contacts button[aria-pressed="true"] {
-  border-color: #e3ba80;
-  background: #f0bf791f;
-  color: #ffe0ad;
+  border-color: #374d45;
+  background: #3e554a;
+  color: #f1f7ea;
 }
 .tavern-phone #phone-list {
   margin: 0;
   padding: 0;
   overflow: auto;
   list-style: none;
-  border-top: 1px solid #536c79;
+  scrollbar-color: #596f59 transparent;
+  font-size: clamp(.875rem, 1.6vw, 1.18rem);
 }
 .tavern-phone #phone-list li {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  gap: .75rem;
-  padding: .55rem .15rem;
-  border-bottom: 1px solid #a0bbc72a;
+  gap: .5rem;
+  padding: clamp(.22rem, .9vw, .55rem) .15rem;
+  border-bottom: 1px solid #546d5a52;
   overflow-wrap: anywhere;
 }
-.tavern-phone #phone-list li > :first-child { color: #b6cbd5; }
+.tavern-phone #phone-list li > :first-child { color: #3b5143; }
 .tavern-phone #phone-list li > :last-child { white-space: pre-wrap; }
+.phone-status-switch li { animation: phone-lcd-update 180ms ease-out both; }
+@keyframes phone-lcd-update {
+  from { opacity: .45; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.phone-status-scroll {
+  position: absolute;
+  inset-inline: 10.8%;
+  height: max(3.52%, 1.25rem);
+  z-index: 1;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: #455047;
+  color: #f1f7ea;
+}
+.phone-status-scroll[data-direction="up"] { top: 11.35%; }
+.phone-status-scroll[data-direction="down"] { bottom: 0; }
+.phone-status-scroll img { display: block; width: 100%; height: 100%; }
+.phone-status-scroll:not([data-arrow-art])::after { content: '▲'; }
+.phone-status-scroll[data-direction="down"]:not([data-arrow-art])::after { content: '▼'; }
+.phone-status-scroll:hover img { filter: brightness(1.12); }
+.phone-status-scroll:active img { filter: brightness(.85); }
 .tavern-phone :is(#phone-list, button):is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
-  outline: 2px solid #ffc279;
+  outline: 2px solid #344e40;
   outline-offset: -2px;
+}
+@media (max-width: 560px), (max-height: 560px) {
+  .phone-contacts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+[data-reduced-motion="true"] :is(.tavern-phone, .tavern-phone[open], .phone-status-switch li),
+[data-reduced-motion="true"] .tavern-phone::backdrop {
+  animation: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.tavern-phone, .tavern-phone[open], .phone-status-switch li), .tavern-phone::backdrop {
+    animation: none;
+    transition: none;
+  }
 }
 
 #history-dialog.native-story-dialog .history-list {

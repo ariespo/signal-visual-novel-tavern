@@ -137,3 +137,42 @@ test('an authored middle shot requests the exact costume and expression atlas wi
   assert.equal(ready.performanceStill.src, 'http://127.0.0.1:47842' + source);
   assert.equal(ready.performanceStill.height, 2304);
 });
+
+// The native 2304 px atlas bounds are measured at an authored pose. Project the
+// relevant vertical pixel using the stage's 93% portrait box and bottom origin.
+const middleImageY = (actor, pixel) => actor.y - 93 * actor.scale * (1 - pixel / 2304);
+
+test('places Ruka’s casual middle shot low enough to hide its cut-off calves', () => {
+  const { graph, warnings } = compileFloorScript([
+    '漆原琉华|服装=私服|姿势=AC|站位=中|远近=中|中景',
+    '漆原琉华|远近=近|近景',
+    '漆原琉华|远近=远|远景',
+  ].join('\n'), floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  const [middle, near, far] = Object.values(graph).map(line => line.actors[0]);
+  assert.equal(middle.variant, 'ac-3');
+  assert.equal(middle.x, 50);
+  assert.ok(middleImageY(middle, 48) >= 10, 'head needs room above it');
+  assert.ok(middleImageY(middle, 1531) >= 104, 'painted calves must extend past the stage');
+  assert.deepEqual([near.halfBody, near.y, near.scale, near.z], [true, undefined, 3.1, 20]);
+  assert.deepEqual([far.highDetail, far.y, far.scale, far.z], [undefined, undefined, 1, -20]);
+});
+
+test('keeps the middle lab coat poses at a consistent height below taller co-stars', () => {
+  const { graph, warnings } = compileFloorScript([
+    '桥田至|站位=左|远近=中|左侧',
+    '桐生萌郁|站位=右|远近=中|右侧',
+    '牧濑红莉栖|服装=白大褂|姿势=AB|站位=中|远近=中|AB',
+    '牧濑红莉栖|姿势=C|C',
+  ].join('\n'), floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  const [daru, moeka, ab] = graph['floor-3'].actors;
+  const c = graph['floor-4'].actors[2];
+  assert.deepEqual([daru.x, moeka.x, ab.x, c.x], [38, 62, 50, 50]);
+  assert.deepEqual([ab.variant, c.variant], ['ab-2', 'c-lab-coat']);
+  const abTop = middleImageY(ab, 183);
+  const cTop = middleImageY(c, 70);
+  assert.ok(abTop > middleImageY(daru, 80) && abTop > middleImageY(moeka, 65));
+  assert.ok(abTop < 12 && cTop < 12, 'retain suitable foreground size at this depth');
+  assert.ok(Math.abs(abTop - cTop) < 2, 'the same character should not jump when changing pose');
+});

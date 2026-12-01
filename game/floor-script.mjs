@@ -62,11 +62,13 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
 
   const variant = Object.hasOwn(models, state.pose) ? models[state.pose] : undefined;
   const framing = distances.get(state.distance);
+  const middle = state.distance === '中' ? role.middleFraming?.[variant] ?? role.middleFraming?.default : null;
+  const offsetY = framing.y + (middle?.y ?? 0);
   const actor = {
     id: role.id, character: role.id, variant, x: state.x ?? 50,
-    scale: (state.scale ?? 1) * framing.scale,
+    scale: (state.scale ?? 1) * framing.scale * (middle?.scale ?? 1),
   };
-  if (state.y !== undefined || framing.y) actor.y = (state.y ?? 100) + framing.y;
+  if (state.y !== undefined || offsetY) actor.y = (state.y ?? 100) + offsetY;
   if (state.z !== undefined || framing.z) actor.z = (state.z ?? 0) + framing.z;
   if (framing.halfBody) actor.halfBody = true;
   if (framing.highDetail) actor.highDetail = true;

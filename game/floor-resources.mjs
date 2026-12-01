@@ -52,12 +52,22 @@ const roleDefinitions = [
   ['nakabachi', ['中钵博士', '中钵', '中鉢博士', '中鉢'], { 常服: { A: 'a' } }],
 ];
 
+const kurisuMiddle = { scale: .97 / .92 };
+// AB fits a 5,500 px native profile into the same square as C's 5,020 px profile.
+// The lower anchor also compensates for the extra room above AB's head.
+const kurisuAbMiddle = { scale: kurisuMiddle.scale * (5500 / 5020), y: 6 };
+const middleFraming = new Map([
+  ['kurisu', { default: kurisuMiddle, ab: kurisuAbMiddle, 'ab-2': kurisuAbMiddle }],
+  // Some Ruka models end at the calves, so the middle shot needs a lower anchor.
+  ['ruka', { default: { y: 9 } }],
+]);
+
 export function floorOptions(catalog) {
   const roles = new Map();
   for (const [id, names, variants, framing] of roleDefinitions) {
     const [outfit] = Object.keys(variants);
     const [pose] = Object.keys(variants[outfit]);
-    const role = { id, variants, defaults: { outfit, pose, ...framing } };
+    const role = { id, variants, defaults: { outfit, pose, ...framing }, middleFraming: middleFraming.get(id) };
     const nativeLabel = catalog.characters.get(id)?.label;
     for (const name of [id, ...names, nativeLabel]) {
       if (name) roles.set(name, role);

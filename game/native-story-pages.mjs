@@ -1,4 +1,4 @@
-import { assetUrl } from './asset-url.mjs';
+import { assetUrl, hasMediaBase } from './asset-url.mjs';
 // Coordinates use the original 1920 × 1080 motion surface.
 // Sprites follow the source's normal pose and atlas origin.
 const base = {"backlog":[["menu-000-0026",240,146,473,87,240,42,255,0],["menu-000-0039",485,126,70,68,35,34,255,0]],
@@ -204,6 +204,10 @@ function installPhone(dialog, surface) {
     surface.append(button);
     return button;
   });
+  watchPhoneScroll(list, controls);
+}
+
+function watchPhoneScroll(list, controls) {
   const refresh = () => {
     const focused = controls.find(button => document.activeElement === button);
     controls[0].hidden = list.scrollTop < 1;
@@ -216,6 +220,64 @@ function installPhone(dialog, surface) {
   list.addEventListener('scroll', refresh);
   new ResizeObserver(refresh).observe(list);
   new MutationObserver(refresh).observe(list, { childList: true });
+}
+
+export function mountPhoneStatusArtwork(dialog, list) {
+  const art = document.createElement('div');
+  art.className = 'phone-status-art';
+  art.setAttribute('aria-hidden', 'true');
+  dialog.prepend(art);
+
+  if (hasMediaBase()) {
+    const [backdrop, shadow, handset, lcd, reflection] = phone;
+    dialog.style.setProperty('--phone-backdrop', 'url(' +
+      JSON.stringify(assetUrl('/assets/local/page-story-' + backdrop[0] + '.png')) + ')');
+    // Crop the side margins while keeping the handset's complete status strip.
+    const left = 463;
+    const top = -30;
+    const width = 994;
+    const height = 1110;
+    for (const layer of [shadow, handset, lcd, reflection]) {
+      const [, x, y, w, h, ox, oy] = layer;
+      const image = sprite(layer);
+      image.loading = 'eager';
+      Object.assign(image.style, {
+        left: (x - ox - left) / width * 100 + '%',
+        top: (y - oy - top) / height * 100 + '%',
+        width: w / width * 100 + '%',
+        height: h / height * 100 + '%',
+      });
+      image.addEventListener('error', () => image.remove(), { once: true });
+      const ready = layer === handset ? 'data-phone-case' : layer === lcd ? 'data-phone-lcd' : '';
+      if (ready) image.decode().then(() => dialog.setAttribute(ready, ''), () => {});
+      art.append(image);
+    }
+  }
+
+  const controls = [-1, 1].map(direction => {
+    const isUp = direction < 0;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'phone-status-scroll';
+    button.dataset.direction = isUp ? 'up' : 'down';
+    button.hidden = true;
+    button.setAttribute('aria-label', isUp ? '向上滚动' : '向下滚动');
+    button.setAttribute('aria-controls', list.id);
+    if (hasMediaBase()) {
+      const [key] = isUp ? phoneButtons.ScrollUp : phoneButtons.ScrollDown;
+      const image = new Image();
+      image.alt = '';
+      image.draggable = false;
+      image.addEventListener('load', () => button.setAttribute('data-arrow-art', ''), { once: true });
+      image.addEventListener('error', () => image.remove(), { once: true });
+      image.src = assetUrl('/assets/local/page-story-' + key + '.png');
+      button.append(image);
+    }
+    button.addEventListener('click', () => list.scrollBy(0, direction * list.clientHeight * .8));
+    dialog.append(button);
+    return button;
+  });
+  watchPhoneScroll(list, controls);
 }
 
 export function mountStoryPages({ channelPhone = true } = {}) {
