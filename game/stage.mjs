@@ -3,8 +3,9 @@ import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
 import { paintPortrait, portraitFrameIndex, portraitMouth, voiceAperture } from './portrait-composition.mjs';
 
-function clip(item, source) {
+function clip(item) {
   const node = document.createElement(item.video ? 'video' : 'img');
+  node.crossOrigin = 'anonymous';
   if (item.video) {
     node.playsInline = true;
     node.preload = 'auto';
@@ -12,7 +13,7 @@ function clip(item, source) {
   } else {
     node.alt = '';
   }
-  node.src = source;
+  node.src = item.src;
   return node;
 }
 
@@ -162,6 +163,7 @@ export function createStage(root, catalog) {
     if (pendingFaces.has(file) || loadedFaces.has(file)) return;
     pendingFaces.add(file);
     const image = new Image();
+    image.crossOrigin = 'anonymous';
     image.fetchPriority = 'high';
     image.addEventListener('load', () => {
       pendingFaces.delete(file);
@@ -247,6 +249,7 @@ export function createStage(root, catalog) {
         layer.className = 'stage-actor';
         layer.dataset.actor = actor.id;
         const still = document.createElement('img');
+        still.crossOrigin = 'anonymous';
         still.className = 'stage-actor-still';
         still.alt = '';
         layer.append(still);
@@ -340,7 +343,7 @@ export function createStage(root, catalog) {
       if (sprite.key === key) continue;
       sprite.key = key;
       stopAction(sprite);
-      const motion = clip(actor.action, actor.action.src + '?visit=' + cue);
+      const motion = clip(actor.action);
       motion.className = 'stage-actor-motion';
       if (actor.action.nativeCrop) motion.classList.add('uses-native-crop');
       if (actor.action.video) motion.muted = true;
@@ -377,7 +380,7 @@ export function createStage(root, catalog) {
           ? timelineCanvas(effect.timeline, {
             loop: effect.loop, onEnd: effect.kind === 'particle' ? removeClip : undefined,
           })
-          : clip(effect, effect.src + '?visit=' + cue);
+          : clip(effect);
         node.className = 'stage-effect';
         node.style.zIndex = effect.front ? '2000' : '5';
         node.style.opacity = effect.opacity;

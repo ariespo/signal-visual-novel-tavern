@@ -2,7 +2,11 @@ export const STORY_MUSIC_FADE_OUT_MS = 500;
 export const STORY_MUSIC_FADE_IN_MS = 1000;
 
 export function createStoryMusic({
-  createAudio = () => new Audio(),
+  createAudio = () => {
+    const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
+    return audio;
+  },
   requestFrame = (callback) => requestAnimationFrame(callback),
   cancelFrame = (id) => cancelAnimationFrame(id),
   now = () => performance.now(),

@@ -19,6 +19,7 @@ function artworkGroup(layers, layout) {
 
 function addImage(parent, { src, bounds, opacity }, layout, className = '') {
   const image = document.createElement('img');
+  image.crossOrigin = 'anonymous';
   image.className = className;
   image.src = src;
   image.alt = '';
@@ -174,6 +175,7 @@ function decorateGauges(surface, layout) {
     label.append(overlay);
     for (const [kind, src] of [['base', '0056'], ['over', '0054']]) {
       const handle = document.createElement('img');
+      handle.crossOrigin = 'anonymous';
       handle.className = `native-config-handle-${kind}`;
       handle.src = crop(src);
       handle.alt = '';

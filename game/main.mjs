@@ -189,8 +189,10 @@ function sceneImage(scene) {
 const tracks = new Map(floorMusicNameCatalog.map(({ id, asset }) => [id, media(asset, audioFormats)]));
 const titleSound = media('title-audio', audioFormats) || media('title-music', audioFormats);
 const music = new Audio();
+music.crossOrigin = 'anonymous';
 const storyMusic = createStoryMusic();
 const voicePlayer = new Audio();
+voicePlayer.crossOrigin = 'anonymous';
 voicePlayer.preload = 'auto';
 music.loop = true;
 const systemSounds = new Map();
@@ -200,8 +202,10 @@ for (const [cue, role] of [
 ]) {
   const source = media(role, audioFormats);
   if (source) {
-    const sound = new Audio(source);
+    const sound = new Audio();
+    sound.crossOrigin = 'anonymous';
     sound.preload = 'auto';
+    sound.src = source;
     systemSounds.set(cue, sound);
   }
 }
@@ -214,6 +218,7 @@ function playSystemCue(cue) {
 }
 
 const historyPlayer = new Audio();
+historyPlayer.crossOrigin = 'anonymous';
 let finishHistoryReplay;
 function stopHistoryReplay() {
   historyPlayer.pause();
@@ -323,6 +328,7 @@ function setImage(element, source) {
     return;
   }
   if (element.getAttribute('src') === source && !element.hidden) return;
+  element.crossOrigin = 'anonymous';
   element.src = source;
   element.hidden = false;
 }
@@ -804,6 +810,7 @@ for (const { label, src } of galleryScenes) {
   if (!src) continue;
   const figure = document.createElement('figure');
   const image = new Image();
+  image.crossOrigin = 'anonymous';
   image.alt = '';
   image.loading = 'lazy';
   image.src = src;

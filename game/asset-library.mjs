@@ -49,6 +49,7 @@ function show(preview, { src, video, loop, timeline }, portrait = false) {
   }
   if (!src) return;
   const media = document.createElement(video ? 'video' : 'img');
+  media.crossOrigin = 'anonymous';
   media.className = 'asset-library-preview' + (portrait ? ' actor-preview' : '');
   if (video) {
     media.controls = true;

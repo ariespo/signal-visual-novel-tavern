@@ -36,6 +36,7 @@ export function createBackgroundTransition(image) {
     if (source === src) return;
 
     const incoming = visible.ownerDocument.createElement('img');
+    incoming.crossOrigin = 'anonymous';
     incoming.className = visible.className;
     incoming.alt = visible.alt;
     incoming.src = src;

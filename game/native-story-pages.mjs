@@ -48,6 +48,7 @@ function place(element, left, top, width, height) {
 
 function sprite([key, x, y, width, height, originX, originY, alpha, angle], left = 0, top = 0) {
   const image = document.createElement('img');
+  image.crossOrigin = 'anonymous';
   image.loading = 'lazy';
   image.className = 'native-story-sprite';
   image.alt = '';
@@ -229,9 +230,7 @@ export function mountPhoneStatusArtwork(dialog, list) {
   dialog.prepend(art);
 
   if (hasMediaBase()) {
-    const [backdrop, shadow, handset, lcd, reflection] = phone;
-    dialog.style.setProperty('--phone-backdrop', 'url(' +
-      JSON.stringify(assetUrl('/assets/local/page-story-' + backdrop[0] + '.png')) + ')');
+    const [, shadow, handset, lcd, reflection] = phone;
     // Crop the side margins while keeping the handset's complete status strip.
     const left = 463;
     const top = -30;
@@ -266,6 +265,7 @@ export function mountPhoneStatusArtwork(dialog, list) {
     if (hasMediaBase()) {
       const [key] = isUp ? phoneButtons.ScrollUp : phoneButtons.ScrollDown;
       const image = new Image();
+      image.crossOrigin = 'anonymous';
       image.alt = '';
       image.draggable = false;
       image.addEventListener('load', () => button.setAttribute('data-arrow-art', ''), { once: true });

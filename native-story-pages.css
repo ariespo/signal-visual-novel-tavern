@@ -190,7 +190,7 @@ dialog.native-story-dialog {
   animation: phone-handset-enter 450ms both;
 }
 .tavern-phone::backdrop {
-  background: #111817b8 var(--phone-backdrop, none) center / cover no-repeat;
+  background: #111817b8 var(--vn-page-story-textviewer-000-0007-png, none) center / cover no-repeat;
   opacity: 0;
   transition: opacity 240ms, display 240ms allow-discrete, overlay 240ms allow-discrete;
 }

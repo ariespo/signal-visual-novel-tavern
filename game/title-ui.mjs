@@ -30,6 +30,7 @@ export function initTitleNavigation(menu) {
 
 function image(source, className) {
   const sprite = new Image();
+  sprite.crossOrigin = 'anonymous';
   sprite.className = className;
   sprite.alt = '';
   sprite.draggable = false;
@@ -118,7 +119,7 @@ export function mountWipeButton(button, { confirmation = false, textImage } = {}
       top: (normalY - y) / normalHeight * 100 + '%',
       width: width / normalWidth * 100 + '%',
       height: height / normalHeight * 100 + '%',
-      backgroundImage: 'url("' + layout.sheet + '")',
+      backgroundImage: 'var(--vn-page-dialog-choice-wipe-png, none)',
     });
     skin.append(selected, image(textImage, 'source-confirm-label'));
   } else {

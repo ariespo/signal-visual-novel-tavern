@@ -124,6 +124,7 @@ function mountGallery(stage, gallery, closePreview, pad = true) {
   viewer.setAttribute('aria-label', '图片预览');
   const imageButton = button('archive-viewer-image-button', '下一张图片');
   const image = element('img', 'archive-viewer-image');
+  image.crossOrigin = 'anonymous';
   imageButton.append(image);
   const caption = element('span', 'archive-viewer-caption');
   const controls = element('div', 'archive-viewer-controls');
@@ -222,6 +223,7 @@ function mountMusic(stage, tracks, onPlayback) {
   const backing = place(artwork(art('cgmode', 244), 'native-static'), 0, 205, 1920, 638);
   const scroll = place(element('div', 'native-media-list'), 0, 263, 1920, 464);
   const player = document.createElement('audio');
+  player.crossOrigin = 'anonymous';
   player.preload = 'none';
   const decoration = place(artwork(art('cgmode', 243), 'native-static native-music-layout-decoration'), 458, 211, 1358, 36);
   const titlePlate = place(artwork(art('cgmode', 256), 'native-static native-music-title-plate'), 205, 775, 1601, 199);
@@ -317,6 +319,7 @@ function mountFilms(stage, films, onPlayback) {
   const viewer = element('section', 'archive-viewer native-film-viewer');
   viewer.hidden = true;
   const video = document.createElement('video');
+  video.crossOrigin = 'anonymous';
   video.controls = true;
   video.playsInline = true;
   video.preload = 'none';
@@ -327,9 +330,35 @@ function mountFilms(stage, films, onPlayback) {
   const pages = Math.max(1, Math.ceil(films.length / 12));
   let page = 0;
   let opener;
+  let posterRequest;
+  let posterUrl;
+  function clearPoster() {
+    posterRequest?.abort();
+    posterRequest = undefined;
+    video.removeAttribute('poster');
+    if (posterUrl) URL.revokeObjectURL(posterUrl);
+    posterUrl = undefined;
+  }
+  function loadPoster(source) {
+    clearPoster();
+    if (!source) return;
+    const request = new AbortController();
+    posterRequest = request;
+    // The video element requests its poster separately from the CORS media stream.
+    fetch(source, { mode: 'cors', signal: request.signal })
+      .then(response => response.ok ? response.blob() : null)
+      .then(blob => {
+        if (!blob || request.signal.aborted) return;
+        posterUrl = URL.createObjectURL(blob);
+        video.poster = posterUrl;
+      })
+      .catch(() => {});
+  }
+  window.addEventListener('pagehide', clearPoster, { once: true });
   function dismiss(restoreFocus = true) {
     if (viewer.hidden) return false;
     video.pause();
+    clearPoster();
     viewer.hidden = true;
     stage.hidden = false;
     if (restoreFocus) opener?.focus();
@@ -351,7 +380,7 @@ function mountFilms(stage, films, onPlayback) {
       );
       control.addEventListener('click', () => {
         opener = control;
-        video.poster = film.poster || '';
+        loadPoster(film.poster);
         video.src = film.src;
         stage.hidden = true;
         viewer.hidden = false;

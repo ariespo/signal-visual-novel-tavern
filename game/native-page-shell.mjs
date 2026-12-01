@@ -13,6 +13,7 @@ export function place(element, left, top, width, height) {
 
 export function artwork(source, className = '') {
   const image = new Image();
+  image.crossOrigin = 'anonymous';
   image.loading = 'lazy';
   image.src = source;
   image.alt = '';
