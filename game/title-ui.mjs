@@ -28,6 +28,18 @@ export function initTitleNavigation(menu) {
   focusSourceGroup(menu);
 }
 
+export function setTitleButtonLabel(button, label) {
+  if (button.getAttribute('aria-label') === label) return;
+  button.setAttribute('aria-label', label);
+  const skin = button.querySelector('.source-button-skin');
+  if (skin) {
+    skin.querySelector('.source-localized-label').textContent = label;
+    skin.querySelector('.source-localized-sweep').dataset.label = label;
+  } else {
+    button.textContent = label;
+  }
+}
+
 function image(source, className) {
   const sprite = new Image();
   sprite.crossOrigin = 'anonymous';

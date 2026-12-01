@@ -1,5 +1,5 @@
 import { story, createProgress, advance, readHistory, canSkip } from './story.mjs';
-import { focusSourceGroup, initTitleNavigation, mountWipeButton } from './title-ui.mjs';
+import { focusSourceGroup, initTitleNavigation, mountWipeButton, setTitleButtonLabel } from './title-ui.mjs';
 import { installInteractionAudio, setSourceInput } from './source-interaction.mjs';
 import { installSourceGamepad } from './source-gamepad.mjs';
 import { createStageCatalog } from './stage-model.mjs';
@@ -389,9 +389,14 @@ function notice(message) {
 function refreshSaveButtons() {
   const hasManual = saves.manual.some(Boolean);
   const hasQuick = saves.quick.some(Boolean);
-  $('continue').disabled = fullscreenTavern
-    ? waitingForReply || !tavernArchive || branchPending || (window.getSignalVnLatestMessageId?.() ?? -1) < 2
-    : !hasManual && !hasQuick;
+  if (fullscreenTavern) {
+    const locked = waitingForReply || branchPending;
+    $('new-game').disabled = locked;
+    setTitleButtonLabel($('new-game'), floorStory ? '继续游戏' : '开始游戏');
+    $('continue').disabled = locked || !tavernArchive || !floorStory;
+  } else {
+    $('continue').disabled = !hasManual && !hasQuick;
+  }
   $('continue-load').disabled = $('load').disabled = !hasManual;
   $('continue-quick').disabled = $('quick-load').disabled = !hasQuick;
 }
@@ -632,12 +637,19 @@ async function startNewStory() {
   start.removeAttribute('aria-busy');
   if (title.hidden || currentDialog()) return;
   if (inTavern && !loaded) {
-    if (fullscreenTavern) waitForFirstTavernReply();
     notice('这个楼层没有可播放的演出文本');
     return;
   }
   showStory();
   if (!loaded) notice(floorStory ? '试玩文本读取失败，已打开上次载入的版本' : '试玩文本读取失败，已打开备用剧情');
+}
+
+function continueTavernStory() {
+  if (waitingForReply || branchPending || window.isSignalVnMessageBusy?.()) return;
+  window.refreshSignalVnFloor?.();
+  if (title.hidden || currentDialog()) return;
+  if (floorStory) showStory();
+  else waitForFirstTavernReply();
 }
 
 function showTitle() {
@@ -736,9 +748,11 @@ function showTavernReader(parent = null) {
 }
 
 function showTavernArchive() {
+  if (!tavernArchive || waitingForReply || branchPending || window.isSignalVnMessageBusy?.()) return;
   const index = window.getSignalVnArchive?.();
-  if (!tavernArchive || !index?.chatId || index.latestMessageId < 2) {
-    refreshSaveButtons();
+  if (!index?.chatId || !index.entries.length) {
+    window.refreshSignalVnFloor?.();
+    notice('当前聊天没有可播放的 AI 楼层。');
     return;
   }
   tavernArchive.render(index);
@@ -869,7 +883,7 @@ const archive = initNativeArchivePages({
 });
 archive.catalogButton?.addEventListener('click', () => openDialog($('catalog-dialog'), libraryDialog));
 
-useButton('new-game', startNewStory);
+useButton('new-game', fullscreenTavern ? continueTavernStory : startNewStory);
 useButton('continue', () => fullscreenTavern ? showTavernArchive() : openDialog($('continue-dialog')));
 useButton('title-reader', () => showTavernReader());
 useButton('story-reader', () => showTavernReader($('system-dialog')));
@@ -1132,7 +1146,7 @@ if (inTavern) {
     function syncReplyWaiting(busy) {
       waitingForReply = busy;
       tavernReply?.setPending(busy);
-      for (const id of ['new-game', 'advance', 'system', 'auto', 'skip', 'phone', 'title-reader', 'story-reader']) $(id).disabled = busy;
+      for (const id of ['advance', 'system', 'auto', 'skip', 'phone', 'title-reader', 'story-reader']) $(id).disabled = busy;
       refreshSaveButtons();
       if (tavernStarted && !storyScreen.hidden) {
         const canReply = canReplyTo(activeStory[progress.id]) && revealed;

@@ -1,15 +1,10 @@
-import { compileFloorScript } from './floor-script.mjs';
-import { floorOptions } from './floor-resources.mjs';
 import { artwork } from './native-page-shell.mjs';
 import { nativeArtwork } from './native-page-source.mjs';
-import { findPlayableTavernFloor } from './tavern-floor.mjs';
+import { compileTavernFloor } from './tavern-floor.mjs';
 import { focusSourceGroup } from './title-ui.mjs';
 
-const previewOptions = floorOptions({ characters: new Map() });
-
-export function describeArchiveEntry({ messageId, text }) {
-  const floor = findPlayableTavernFloor([{ message_id: messageId, role: 'assistant', message: text }]);
-  const first = floor && compileFloorScript(floor.text, previewOptions).graph['floor-1'];
+export function describeArchiveEntry({ text }) {
+  const first = compileTavernFloor(text)?.graph['floor-1'];
   if (!first) return '这条楼层没有可播放的演出文本。';
   const label = first.text || first.replyOptions?.[0] || '';
   return first.speaker ? `${first.speaker}：${label}` : label;

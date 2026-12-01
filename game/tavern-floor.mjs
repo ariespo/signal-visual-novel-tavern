@@ -38,8 +38,15 @@ function lastClosedVnPlay(message) {
 }
 
 function floorText(message) {
-  return lastClosedVnPlay(message).split(/\r\n?|\n/)
-    .map(line => line.trim())
+  const block = lastClosedVnPlay(message);
+  // A hard break on the opening tag line marks a Markdown-formatted block.
+  const markdownBreaks = /^[ \t]*\\[ \t]*(?:\r\n?|\n)/u.test(block);
+  return block.split(/\r\n?|\n/)
+    .map(line => {
+      const text = line.trim();
+      if (!markdownBreaks) return text;
+      return text.replace(/\\+$/u, slashes => slashes.length % 2 ? slashes.slice(0, -1) : slashes).trimEnd();
+    })
     .filter(line => /^(?![#>`|~])[^<>|]+\|\s*\S/u.test(line))
     .join('\n');
 }

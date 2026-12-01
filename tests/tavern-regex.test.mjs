@@ -37,6 +37,11 @@ test('the Tavern rendering rule accepts a visible closed VNPlay anywhere in the 
   assert.equal(find.test('~~~ plaintext\n<VNPlay>\n旁白|围栏里的正文。\n</VNPlay>\n~~~'), true);
 });
 
+test('the Tavern rendering rule accepts Markdown escaped tags and hard breaks', () => {
+  const message = ['\\<VNPlay>\\', '旁白|电脑亮了。\\', '\\</VNPlay>'].join('\r\n');
+  assert.equal(find.exec(message)?.[0], message);
+});
+
 test('the Tavern rendering rule requires VNPlay for all formats', () => {
   assert.equal(find.test('旁白|标准楼层。'), false);
   assert.equal(find.test('<think>前言</think>\n```text\n牧濑红莉栖 | 标准台词。\n```'), false);

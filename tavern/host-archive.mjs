@@ -1,8 +1,11 @@
+import { compileTavernFloor } from '../game/tavern-floor.mjs';
+
 const assistantFilter = { role: 'assistant', hide_state: 'unhidden' };
 
-function isAssistantFloor(record) {
-  return record?.role === 'assistant' && !record.is_hidden && typeof record.message === 'string' &&
-    Number.isSafeInteger(record.message_id) && record.message_id >= 0;
+function isPlayableAssistantFloor(record) {
+  return record?.role === 'assistant' && !record.is_hidden &&
+    Number.isSafeInteger(record.message_id) && record.message_id >= 0 &&
+    Boolean(compileTavernFloor(record.message));
 }
 
 export function createHostArchive({ getChatId, getLastMessageId, getChatMessages, isBusy, runSlash }) {
@@ -24,7 +27,7 @@ export function createHostArchive({ getChatId, getLastMessageId, getChatMessages
     if (chatId && latestMessageId >= 0) {
       try {
         entries = getChatMessages(latestMessageId === 0 ? 0 : `0-${latestMessageId}`, assistantFilter)
-          .filter(record => isAssistantFloor(record) && record.message_id <= latestMessageId)
+          .filter(record => isPlayableAssistantFloor(record) && record.message_id <= latestMessageId)
           .map(record => ({ messageId: record.message_id, text: record.message }))
           .sort((a, b) => a.messageId - b.messageId);
       } catch {
@@ -39,10 +42,9 @@ export function createHostArchive({ getChatId, getLastMessageId, getChatMessages
     if (isBusy()) throw new Error('请等待酒馆回复后再读取游戏。');
     if (!expectedChatId || getChatId() !== expectedChatId) throw new Error('当前酒馆聊天已切换。');
     const latest = getLatestMessageId();
-    if (latest < 2) throw new Error('当前聊天还没有可读取的时间线档案。');
     if (!Number.isSafeInteger(messageId) || messageId < 0 || messageId > latest) throw new Error('所选楼层无效。');
     const selected = getChatMessages(messageId, assistantFilter)
-      .find(record => isAssistantFloor(record) && record.message_id === messageId);
+      .find(record => record?.message_id === messageId && isPlayableAssistantFloor(record));
     if (!selected || (expectedText !== undefined && selected.message !== expectedText)) {
       throw new Error('所选 AI 楼层已变化，请重新打开档案。');
     }

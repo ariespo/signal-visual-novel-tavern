@@ -290,6 +290,35 @@ test('reads the last closed visible VNPlay even when a newer block is still open
   assert.equal(compileTavernFloor(message + '</VNPlay>' + vnplay('音乐|无')), null);
 });
 
+test('removes Markdown hard breaks after an escaped VNPlay opening without stripping literal backslashes', (t) => {
+  const message = [
+    vnplay('旁白|前一个版本。'),
+    '\\<VNPlay>\\',
+    '场景|研究所电脑区-白天\\',
+    '音乐|研究所日常\\',
+    '旁白|电脑亮了，备份在 C:\\temp 里。\\',
+    '旁白|路径保留转义符 C:\\\\',
+    '选项|查看备份。\\',
+    '\\</VNPlay>',
+    '<VNPlay>还在生成。',
+  ].join('\r\n');
+  const text = [
+    '场景|研究所电脑区-白天',
+    '音乐|研究所日常',
+    '旁白|电脑亮了，备份在 C:\\temp 里。',
+    '旁白|路径保留转义符 C:\\\\',
+    '选项|查看备份。',
+  ].join('\n');
+  mockFloor(t, message);
+  assert.equal(readTavernFloor().text, text);
+  const compiled = compileTavernFloor(message);
+  assert.equal(compiled.text, text);
+  assert.equal(compiled.graph['floor-1'].scene, 'bg004a1');
+  assert.equal(compiled.graph['floor-1'].music, 'bgm03');
+  assert.deepEqual(compiled.graph['floor-2'].replyOptions, ['查看备份。']);
+  assert.equal(compileTavernFloor(vnplay('旁白|原始路径 C:\\')).text, '旁白|原始路径 C:\\');
+});
+
 test('reads the active raw swipe from each TavernHelper message', () => {
   const swipes = ['换成普通回复 | 只有一个分隔符', vnplay('旁白|当前候选。')];
   const reply = {

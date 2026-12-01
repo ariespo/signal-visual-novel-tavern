@@ -3,15 +3,18 @@ import test from 'node:test';
 import { createHostArchive } from '../tavern/host-archive.mjs';
 
 const reply = (messageId, message, extra) => ({ message_id: messageId, role: 'assistant', message, ...extra });
+const vnplay = text => `<VNPlay>\n${text}\n</VNPlay>`;
+const opening = vnplay('旁白|开场。');
+const scene = '<think>隐藏草稿</think>\n' + vnplay('旁白|她推开门。');
 
 function fixture(overrides = {}) {
   const state = { chatId: 'Main', latest: 5, busy: false, messages: [
-    reply(3, '旁白|她推开门。'),
-    reply(2, '已经隐藏', { is_hidden: true }),
-    reply(0, '旁白|开场。'),
-    reply(4, '玩家的选择', { role: 'user' }),
-    reply(1, '系统说明', { role: 'system' }),
-    reply(5, '最后一层', { role: 'user' }),
+    reply(3, scene),
+    reply(2, vnplay('旁白|已经隐藏。'), { is_hidden: true }),
+    reply(0, opening),
+    reply(4, vnplay('旁白|玩家输入。'), { role: 'user' }),
+    reply(1, vnplay('旁白|系统说明。'), { role: 'system' }),
+    reply(5, vnplay('场景|设备室')),
   ] };
   const calls = [];
   const controller = createHostArchive({
@@ -34,31 +37,38 @@ function fixture(overrides = {}) {
   return { state, calls, ...controller };
 }
 
-test('uses actual assistant message IDs and the latest host floor as the archive gate', () => {
+test('lists playable assistant floors in ID order and preserves each raw reply', () => {
   const { getArchive, getLatestMessageId, calls } = fixture();
   assert.equal(getLatestMessageId(), 5);
   assert.deepEqual(calls, []);
   assert.deepEqual(getArchive(), {
     chatId: 'Main', latestMessageId: 5, entries: [
-      { messageId: 0, text: '旁白|开场。' },
-      { messageId: 3, text: '旁白|她推开门。' },
+      { messageId: 0, text: opening },
+      { messageId: 3, text: scene },
     ],
   });
 });
 
-test('rejects stale, hidden, player and malformed IDs without issuing a slash command', async () => {
-  const { branch, state, calls } = fixture();
+test('rejects stale, hidden, player, malformed and unplayable floors before branching', async () => {
+  const { branch, calls } = fixture();
   for (const selection of [
-    ['Other chat', 0], ['Main', '0 | /other'], ['Main', 10], ['Main', 2], ['Main', 4], ['Main', 3, '已被编辑的旧文本'],
+    ['Other chat', 0], ['Main', '0 | /other'], ['Main', 10], ['Main', 2], ['Main', 4], ['Main', 5], ['Main', 3, '已被编辑的旧文本'],
   ]) await assert.rejects(branch(...selection));
-  state.latest = 1;
-  await assert.rejects(branch('Main', 0), /读取/);
   assert.equal(calls.some(([name]) => name === 'slash'), false);
+});
+
+test('allows selecting floor zero when it is the only floor', async () => {
+  const { getArchive, branch, state, calls } = fixture();
+  state.latest = 0;
+  state.messages = [reply(0, opening)];
+  assert.deepEqual(getArchive().entries, [{ messageId: 0, text: opening }]);
+  assert.deepEqual(await branch('Main', 0, opening), { newChatId: 'Main - Branch #1' });
+  assert.deepEqual(calls.filter(([name]) => name === 'slash'), [['slash', '/branch-create 0']]);
 });
 
 test('awaits native branch opening and confirms the destination is the exact selected floor', async () => {
   const { branch, calls } = fixture();
-  assert.deepEqual(await branch('Main', 3, '旁白|她推开门。'), { newChatId: 'Main - Branch #1' });
+  assert.deepEqual(await branch('Main', 3, scene), { newChatId: 'Main - Branch #1' });
   assert.deepEqual(calls.filter(([name]) => name === 'slash'), [['slash', '/branch-create 3']]);
 });
 
