@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -5,6 +6,7 @@ const HOST = '127.0.0.1';
 const PORT = 47842;
 const UPSTREAM = 'http://127.0.0.1:47841';
 const ORIGINS = 'http://127.0.0.1:8000,http://localhost:8000,http://tauri.localhost';
+const LAUNCHER_ART = new URL('../.local/launcher-art.png', import.meta.url);
 
 const catalogRoutes = new Set(['/assets.json', '/portrait-performances.json', '/stage-effects.json']);
 const portraitFields = ['character', 'variant', 'expression', 'action'];
@@ -57,6 +59,7 @@ function portraitQuery(rawQuery) {
 }
 
 function mediaRoute(pathname) {
+  if (pathname === '/launcher-art.png') return { kind: 'launcher' };
   if (localFile.test(pathname)) return { path: pathname, kind: 'media' };
   const imported = importedRoute.exec(pathname);
   if (!imported) return null;
@@ -147,7 +150,19 @@ function proxy(upstream, path, kind, incoming, outgoing) {
   upstreamRequest.end();
 }
 
-export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS } = {}) {
+async function serveLauncherArt(file, method, outgoing) {
+  let bytes;
+  try {
+    bytes = await readFile(file);
+  } catch (error) {
+    outgoing.writeHead(['ENOENT', 'ENOTDIR'].includes(error.code) ? 404 : 500).end();
+    return;
+  }
+  outgoing.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': bytes.length });
+  outgoing.end(method === 'HEAD' ? undefined : bytes);
+}
+
+export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART } = {}) {
   const source = loopbackUpstream(upstream);
   const allowed = allowedOrigins(origins);
   const server = createServer((incoming, outgoing) => {
@@ -191,6 +206,10 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS } = {
     }
     if (method === 'OPTIONS') {
       preflight(incoming, outgoing);
+      return;
+    }
+    if (route.kind === 'launcher') {
+      void serveLauncherArt(launcherArt, method, outgoing);
       return;
     }
     proxy(source, route.path + query, route.kind, incoming, outgoing);

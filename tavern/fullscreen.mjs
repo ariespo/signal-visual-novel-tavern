@@ -1,10 +1,14 @@
 import { findPlayableTavernFloor } from '../game/tavern-floor.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
+const LAUNCHER_ID = 'signal-vn-launcher';
 const OPEN_ID = 'signal-vn-open';
+const HIDE_LAUNCHER_ID = 'signal-vn-hide-launcher';
+const REVEAL_LAUNCHER_ID = 'signal-vn-reveal-launcher';
 const CHAT_MASK = 'data-signal-vn-muted';
 const disposeKey = Symbol.for('signal-vn.fullscreen.dispose');
 const mediaBase = 'http://127.0.0.1:47842/';
+const launcherTitle = '开启比翼恋理的世界线';
 const entry = new URL('../tavern-entry.mjs', import.meta.url).href;
 
 const css = `
@@ -21,7 +25,8 @@ const css = `
     background: #101820;
     color: #f0f3f5;
   }
-  #${PANEL_ID}[hidden], #${OPEN_ID}[hidden] { display: none !important; }
+  #${PANEL_ID}[hidden], #${LAUNCHER_ID}[hidden], #${REVEAL_LAUNCHER_ID}[hidden],
+  #${OPEN_ID} img[hidden] { display: none !important; }
   #${PANEL_ID} .signal-vn-controls {
     display: flex;
     align-items: center;
@@ -37,13 +42,79 @@ const css = `
     min-height: 0;
     border: 0;
   }
-  #${OPEN_ID} {
+  #${LAUNCHER_ID} {
     position: fixed;
-    top: var(--signal-vn-open-top, .4rem);
-    right: .65rem;
+    inset: var(--signal-vn-top, 0px) 0 var(--signal-vn-bottom, 0px);
+    display: grid;
+    place-items: center;
+    padding: .8rem;
+    z-index: 60;
+    pointer-events: none;
+  }
+  #${LAUNCHER_ID} .signal-vn-launch-card {
+    display: grid;
+    justify-items: center;
+    gap: .5rem;
+    width: min(100%, 54rem, var(--signal-vn-launch-width, 54rem));
+  }
+  #${OPEN_ID} {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    align-items: end;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #f3d0dd;
+    border-radius: .55rem;
+    background: radial-gradient(ellipse at 50% 20%, #f4bccb 0%, #6a455f 58%, #23131e 100%);
+    box-shadow: 0 1rem 3rem #150a16a0;
+    color: #fff7f4;
+    text-align: center;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  #${OPEN_ID} img, #${OPEN_ID}::after {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  #${OPEN_ID} img { z-index: 0; display: block; object-fit: cover; }
+  #${OPEN_ID}::after {
+    z-index: 1;
+    content: '';
+    background: linear-gradient(to bottom, transparent 53%, #1e0a16a0 82%, #1e0a16ed);
+  }
+  #${OPEN_ID} span {
+    position: relative;
+    z-index: 2;
+    padding: .55em .3em .65em;
+    font: 700 clamp(1.25rem, 3.7vw, 3.25rem)/1.25 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
+    letter-spacing: .08em;
+    text-shadow: 0 2px 7px #210c1b;
+  }
+  #${OPEN_ID}:hover, #${OPEN_ID}:focus-visible {
+    border-color: #fff2f6;
+    box-shadow: 0 1rem 3rem #150a16d0;
+  }
+  #${OPEN_ID}:focus-visible, #${LAUNCHER_ID} button:focus-visible, #${REVEAL_LAUNCHER_ID}:focus-visible {
+    outline: 3px solid #ffd7e8;
+    outline-offset: 3px;
+  }
+  #${LAUNCHER_ID}[data-compact="true"] .signal-vn-launch-card { width: min(100%, 26rem); }
+  #${LAUNCHER_ID}[data-compact="true"] #${OPEN_ID} { aspect-ratio: auto; }
+  #${LAUNCHER_ID}[data-compact="true"] #${OPEN_ID} span { font-size: 1.2rem; }
+  #${REVEAL_LAUNCHER_ID} {
+    position: fixed;
+    top: var(--signal-vn-reveal-top, .4rem);
+    left: 50%;
+    transform: translateX(-50%);
     z-index: 60;
   }
-  #${PANEL_ID} button, #${OPEN_ID} {
+  #${PANEL_ID} button, #${HIDE_LAUNCHER_ID}, #${REVEAL_LAUNCHER_ID} {
     padding: .32rem .65rem;
     border: 1px solid #57616b;
     border-radius: .3rem;
@@ -51,8 +122,9 @@ const css = `
     color: #f0f3f5;
     font: 500 .9rem/1.25 system-ui, sans-serif;
     cursor: pointer;
+    pointer-events: auto;
   }
-  #${PANEL_ID} button:hover, #${OPEN_ID}:hover { background: #2d3d4b; }
+  #${PANEL_ID} button:hover, #${HIDE_LAUNCHER_ID}:hover, #${REVEAL_LAUNCHER_ID}:hover { background: #2d3d4b; }
 `;
 
 function escapeHtmlAttribute(value) {
@@ -130,11 +202,34 @@ function mountGame() {
   const close = doc.createElement('button');
   close.type = 'button';
   close.textContent = '返回聊天';
+  const launcher = doc.createElement('div');
+  launcher.id = LAUNCHER_ID;
+  launcher.hidden = true;
+  const card = doc.createElement('div');
+  card.className = 'signal-vn-launch-card';
   const open = doc.createElement('button');
   open.type = 'button';
   open.id = OPEN_ID;
-  open.textContent = '打开游戏';
   open.setAttribute('aria-controls', PANEL_ID);
+  const cover = doc.createElement('img');
+  cover.alt = '';
+  cover.hidden = true;
+  cover.draggable = false;
+  cover.crossOrigin = 'anonymous';
+  const title = doc.createElement('span');
+  title.textContent = launcherTitle;
+  open.append(cover, title);
+  const hideLauncher = doc.createElement('button');
+  hideLauncher.type = 'button';
+  hideLauncher.id = HIDE_LAUNCHER_ID;
+  hideLauncher.textContent = '隐藏入口';
+  hideLauncher.setAttribute('aria-controls', LAUNCHER_ID);
+  const revealLauncher = doc.createElement('button');
+  revealLauncher.type = 'button';
+  revealLauncher.id = REVEAL_LAUNCHER_ID;
+  revealLauncher.textContent = '显示游戏入口';
+  revealLauncher.setAttribute('aria-controls', LAUNCHER_ID);
+  revealLauncher.hidden = true;
   const frame = doc.createElement('iframe');
   frame.title = '回声调度室';
   const style = doc.createElement('style');
@@ -142,8 +237,10 @@ function mountGame() {
 
   controls.append(close);
   panel.append(controls, frame);
+  card.append(open, hideLauncher);
+  launcher.append(card);
   doc.head.append(style);
-  doc.body.append(panel, open);
+  doc.body.append(panel, launcher, revealLauncher);
 
   const layoutEvents = new AbortController();
   const stopEvents = [];
@@ -155,7 +252,7 @@ function mountGame() {
   let nav;
   let restoreMask;
   let disposed = false;
-  let opened = true;
+  let view = 'launcher';
   let dirtyLayout = 0;
   let dirtyFloor = 0;
   let pendingReset = false;
@@ -194,7 +291,7 @@ function mountGame() {
   }
 
   function maskChat() {
-    if (!chat || restoreMask || !opened || panel.hidden) return;
+    if (!chat || restoreMask || panel.hidden) return;
     const keepInert = chat.inert;
     const keepAria = chat.getAttribute('aria-hidden');
     const keepMask = chat.getAttribute(CHAT_MASK);
@@ -240,13 +337,19 @@ function mountGame() {
     const top = Math.max(viewportTop, navRect?.height ? navRect.bottom : chat?.getBoundingClientRect().top ?? 0);
     const panelBottom = Math.min(viewportBottom, composerRect?.top ?? viewportBottom);
     const bottom = Math.max(0, host.innerHeight - panelBottom);
-    const room = Boolean(chat && composerRect?.height && composerRect.top < viewportBottom && panelBottom - top >= 72);
+    const availableHeight = panelBottom - top;
+    const room = Boolean(chat && composerRect?.height && composerRect.top < viewportBottom && availableHeight >= 72);
     const wasVisible = !panel.hidden;
     panel.style.setProperty('--signal-vn-top', `${top}px`);
     panel.style.setProperty('--signal-vn-bottom', `${bottom}px`);
-    open.style.setProperty('--signal-vn-open-top', `${top + 6}px`);
-    panel.hidden = !opened || !room;
-    open.hidden = opened || !room;
+    launcher.style.setProperty('--signal-vn-top', `${top}px`);
+    launcher.style.setProperty('--signal-vn-bottom', `${bottom}px`);
+    launcher.style.setProperty('--signal-vn-launch-width', `${Math.max(0, availableHeight - 64) * 16 / 9}px`);
+    launcher.dataset.compact = String(availableHeight < 230);
+    revealLauncher.style.setProperty('--signal-vn-reveal-top', `${top + 6}px`);
+    panel.hidden = view !== 'game' || !room;
+    launcher.hidden = view !== 'launcher' || !room || availableHeight < 104;
+    revealLauncher.hidden = view !== 'chat' || !room;
     if (panel.hidden) restoreMask?.();
     else maskChat();
     if (wasVisible !== !panel.hidden) tellGame('signal-vn-visibility', { visible: !panel.hidden });
@@ -256,11 +359,11 @@ function mountGame() {
     if (!disposed && !dirtyLayout) dirtyLayout = host.requestAnimationFrame(syncLayout);
   }
 
-  function setOpened(value) {
-    opened = value;
+  function setView(nextView) {
+    view = nextView;
     if (dirtyLayout) host.cancelAnimationFrame(dirtyLayout);
     syncLayout();
-    const button = value ? close : open;
+    const button = view === 'game' ? close : view === 'launcher' ? open : revealLauncher;
     if (!button.closest('[hidden]')) button.focus({ preventScroll: true });
   }
 
@@ -322,22 +425,27 @@ function mountGame() {
     tellGame('signal-vn-visibility', { visible: false });
     restoreMask?.();
     panel.remove();
-    open.remove();
+    launcher.remove();
+    revealLauncher.remove();
     style.remove();
     for (const stop of stopEvents) stop();
   }
 
   const { signal } = layoutEvents;
-  close.addEventListener('click', () => setOpened(false), { signal });
-  open.addEventListener('click', () => setOpened(true), { signal });
+  close.addEventListener('click', () => setView('launcher'), { signal });
+  open.addEventListener('click', () => setView('game'), { signal });
+  hideLauncher.addEventListener('click', () => setView('chat'), { signal });
+  revealLauncher.addEventListener('click', () => setView('launcher'), { signal });
+  cover.addEventListener('load', () => { cover.hidden = false; }, { signal });
+  cover.src = new URL('launcher-art.png', mediaBase).href;
   frame.addEventListener('load', () => {
     scheduleFloor();
     tellGame('signal-vn-visibility', { visible: !panel.hidden });
   }, { signal });
   doc.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !panel.hidden &&
-        !doc.querySelector('dialog[open]')) {
-      setOpened(false);
+    if (event.key === 'Escape' && !event.defaultPrevented && !doc.querySelector('dialog[open]')) {
+      if (!panel.hidden) setView('launcher');
+      else if (!launcher.hidden) setView('chat');
     }
   }, { signal });
   host.addEventListener('resize', scheduleLayout, { signal });

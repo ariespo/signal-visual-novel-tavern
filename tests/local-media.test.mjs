@@ -1,33 +1,37 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdir, mkdtemp, realpath, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createMediaBridge } from '../tools/local-media.mjs';
 
 const tavernOrigin = 'http://localhost:8000';
 const portraitQuery = 'character=actor&variant=uniform&expression=selector-010-01&action=nod';
+const launcherFixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+v5FYAAAAASUVORK5CYII=', 'base64');
 const upstreamRequests = [];
 let upstream;
 let bridge;
+let fixtureDirectory;
+let fixtureFile;
 
 async function start(server) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
 }
 
-function httpRequest(path, { method = 'GET', headers = {} } = {}) {
+function httpRequest(path, { method = 'GET', headers = {}, server = bridge } = {}) {
   return new Promise((resolve, reject) => {
     const outgoing = request({
-      hostname: '127.0.0.1', port: bridge.address().port, path, method, headers,
+      hostname: '127.0.0.1', port: server.address().port, path, method, headers,
     }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
       response.on('error', reject);
-      response.on('end', () => resolve({
-        status: response.statusCode,
-        headers: response.headers,
-        body: Buffer.concat(chunks).toString('utf8'),
-      }));
+      response.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        resolve({ status: response.statusCode, headers: response.headers, body: bytes.toString('utf8'), bytes });
+      });
     });
     outgoing.on('error', reject);
     outgoing.end();
@@ -35,6 +39,14 @@ function httpRequest(path, { method = 'GET', headers = {} } = {}) {
 }
 
 before(async () => {
+  const checkout = await realpath(new URL('../', import.meta.url));
+  const local = join(checkout, '.local');
+  await mkdir(local, { recursive: true });
+  assert.equal(await realpath(local), local);
+  fixtureDirectory = await mkdtemp(join(local, 'media-test-'));
+  fixtureFile = join(fixtureDirectory, 'cover.png');
+  await writeFile(fixtureFile, launcherFixture);
+
   upstream = createServer((incoming, response) => {
     upstreamRequests.push({ url: incoming.url, method: incoming.method, headers: incoming.headers });
     if (incoming.url.startsWith('/assets/local/')) {
@@ -57,13 +69,50 @@ before(async () => {
     response.end('{"available":true}');
   });
   await start(upstream);
-  bridge = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port });
+  bridge = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, launcherArt: fixtureFile });
   await start(bridge);
 });
 
 after(async () => {
   await Promise.all([bridge, upstream].filter(Boolean).map(server =>
     new Promise(resolve => server.close(resolve))));
+  if (fixtureFile) await unlink(fixtureFile);
+  if (fixtureDirectory) await rmdir(fixtureDirectory);
+});
+
+test('serves the supplied launcher PNG as-is with origin checks and HEAD support', async () => {
+  const requestCount = upstreamRequests.length;
+  const headers = { Origin: 'http://tauri.localhost' };
+  const result = await httpRequest('/launcher-art.png', { headers });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers['access-control-allow-origin'], headers.Origin);
+  assert.equal(result.headers['cache-control'], 'no-store');
+  assert.equal(result.headers['content-type'], 'image/png');
+  assert.equal(result.headers['content-length'], String(launcherFixture.length));
+  assert.deepEqual(result.bytes, launcherFixture);
+
+  const head = await httpRequest('/launcher-art.png', { headers, method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers['content-length'], result.headers['content-length']);
+  assert.equal(head.bytes.length, 0);
+  assert.equal((await httpRequest('/launcher-art.png?v=1', { headers })).status, 400);
+  assert.equal((await httpRequest('/launcher-art.png', { headers: { Origin: 'https://unapproved.invalid' } })).status, 403);
+  assert.equal(upstreamRequests.length, requestCount);
+});
+
+test('a missing launcher PNG responds with 404 without forwarding upstream', async () => {
+  const requestCount = upstreamRequests.length;
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port,
+    launcherArt: join(fixtureDirectory, 'missing.png') });
+  await start(server);
+  try {
+    const missing = await httpRequest('/launcher-art.png', { headers: { Origin: tavernOrigin }, server });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers['access-control-allow-origin'], tavernOrigin);
+    assert.equal(upstreamRequests.length, requestCount);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test('bridges catalog GET and HEAD requests for the configured origin', async () => {

@@ -8,7 +8,7 @@
 2. 复制 [fullscreen-loader.txt](tavern/fullscreen-loader.txt) 的完整内容，启用脚本并允许此角色卡运行角色脚本。
 3. 关闭原先的「回声调度室 · 楼层播放器」显示正则。舞台脚本会直接读取该角色卡里最新一条可播放的 AI 回复。
 
-舞台占用酒馆中间区域，酒馆顶部工具和底部输入框可继续使用。右上角「返回聊天」可临时还原消息，使用「打开游戏」回到当前舞台。切换聊天时会更新当前剧情，离开卡片或停用角色脚本时还原原界面。舞台继续使用前一版的楼层文本和 MVU 规范。 [酒馆助手脚本库](https://n0vi028.github.io/JS-Slash-Runner-Doc/guide/基本用法/脚本库.html)
+脚本加载后会在酒馆中间显示「开启比翼恋理的世界线」。点击封面进入游戏。舞台占用酒馆中间区域，酒馆顶部工具和底部输入框可继续使用。「返回聊天」会恢复消息和封面入口。切换聊天时会更新当前剧情，离开卡片或停用角色脚本时还原原界面。舞台继续使用已有的楼层文本和 MVU 规范。 [酒馆助手脚本库](https://n0vi028.github.io/JS-Slash-Runner-Doc/guide/基本用法/脚本库.html)
 
 ## 酒馆正则 · 楼层模式
 
@@ -37,5 +37,7 @@ node tools/local-media.mjs
 ```
 
 默认媒体接口为 `http://127.0.0.1:47842/`，上游为 `http://127.0.0.1:47841`。可用 `VN_MEDIA_UPSTREAM`、`VN_MEDIA_PORT` 和 `VN_MEDIA_ORIGINS` 指定本机资源源、端口和酒馆来源。默认支持 Windows TauriTavern 的 `http://tauri.localhost`，以及 `http://127.0.0.1:8000`、`http://localhost:8000`。原版素材与本机生成的图集留在游戏资源端。
+
+全宽舞台的封面从本机媒体桥读取。将封面 PNG 放在该仓库本地的 `.local/launcher-art.png`。图片放在 Git 忽略的目录。未配置图片时，入口仍可显示标题并打开游戏。
 
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。
