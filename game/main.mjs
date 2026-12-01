@@ -354,6 +354,10 @@ reducedMotion.addEventListener('change', () => {
 setImage($('title-art'), new URL('../assets/title-worldline.webp', import.meta.url).href);
 setImage($('title-wordmark-en'), new URL('../assets/title-wordmark-en.png', import.meta.url).href);
 setImage($('title-subtitle-zh'), new URL('../assets/title-subtitle-zh.png', import.meta.url).href);
+for (const portrait of $('title-cast').querySelectorAll('img')) {
+  const { titleCharacter, pose } = portrait.dataset;
+  setImage(portrait, catalog.characters.get(titleCharacter)?.variants.get(pose)?.still);
+}
 setImage($('hud'), media('hud-dialogue', images));
 initTitleNavigation(document.querySelector('.title-menu'));
 for (const [id, role] of [

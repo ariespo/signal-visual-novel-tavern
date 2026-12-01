@@ -44,7 +44,7 @@ node tools/local-media.mjs
 
 全宽舞台的封面从本机媒体桥读取。将封面 PNG 放在该仓库本地的 `.local/launcher-art.png`。图片放在 Git 忽略的目录。未配置图片时，入口仍可显示标题并打开游戏。
 
-标题页的[世界线底图](assets/title-worldline.webp)是使用 ImageGen 制作的原创胶片与轨迹图。[英文字标](assets/title-wordmark-en.png)和[中文副标题](assets/title-subtitle-zh.png)为独立透明 PNG，可分别缩放或替换。
+标题页的[实验室底图](assets/title-worldline.webp)是使用 ImageGen 制作的原创插画。六位角色的立绘从本机媒体桥加载并叠放在两侧。[英文字标](assets/title-wordmark-en.png)和[中文副标题](assets/title-subtitle-zh.png)为独立透明 PNG。
 
 词表中的新增背景和音乐由本机媒体桥从 `.local/scenes/` 和 `.local/music/` 加载。更新媒体桥代码后，用当前版本重新启动 `node tools/local-media.mjs`。媒体桥只在 `/floor-media.json` 列出本机已有的对应文件，前端按演出需要请求图片或音乐。
 

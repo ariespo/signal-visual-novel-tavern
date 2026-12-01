@@ -1,6 +1,6 @@
 ```html
 <body>
   <div data-signal-vn data-vn-media-base="http://127.0.0.1:47842/"><p role="status">开启非决定论的恋爱函数世界线</p></div>
-  <script type="module" src="https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.7.1/tavern-entry.mjs"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.7.2/tavern-entry.mjs"></script>
 </body>
 ```

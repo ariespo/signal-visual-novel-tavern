@@ -43,12 +43,15 @@ async function decodeTitleImage(image) {
 }
 
 async function waitForTitleArt(title) {
+  const cast = title.querySelector('#title-cast');
   const wordmark = title.querySelector('.title-wordmark-art');
-  const [, english, chinese] = await Promise.all([
+  const [, english, chinese, ...portraits] = await Promise.all([
     decodeTitleImage(title.querySelector('#title-art')),
     decodeTitleImage(wordmark.querySelector('#title-wordmark-en')),
     decodeTitleImage(wordmark.querySelector('#title-subtitle-zh')),
+    ...Array.from(cast.querySelectorAll('img'), decodeTitleImage),
   ]);
+  cast.hidden = !portraits.some(Boolean);
   if (english && chinese) {
     title.querySelector('.title-wordmark-text').classList.add('visually-hidden');
     wordmark.hidden = false;

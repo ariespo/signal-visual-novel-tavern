@@ -8,7 +8,31 @@
 
 .title-screen #enable-sound { z-index: 3; }
 
+#title-cast {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 64%, #000c 77%, transparent 96%);
+  pointer-events: none;
+}
+#title-cast img {
+  position: absolute;
+  left: var(--cast-x);
+  top: var(--cast-y);
+  width: var(--cast-size);
+  height: auto;
+  translate: -50% 0;
+  filter: sepia(.12) saturate(.83) brightness(.91) drop-shadow(0 .35rem .65rem #100e0aaa);
+}
+#title-cast [data-title-character="kurisu"] { --cast-x: 18%; --cast-y: 4%; --cast-size: 44%; }
+#title-cast [data-title-character="moeka"] { --cast-x: 83%; --cast-y: 4%; --cast-size: 42%; }
+#title-cast [data-title-character="ruka"] { --cast-x: 7%; --cast-y: 23%; --cast-size: 36%; }
+#title-cast [data-title-character="faris"] { --cast-x: 94%; --cast-y: 22%; --cast-size: 35%; }
+#title-cast [data-title-character="mayuri"] { --cast-x: 20%; --cast-y: 43%; --cast-size: 35%; }
+#title-cast [data-title-character="suzuha"] { --cast-x: 80%; --cast-y: 40%; --cast-size: 37%; }
+
 .title-wordmark {
+  position: relative;
   display: grid;
   justify-items: center;
   text-align: center;
@@ -99,6 +123,18 @@
     translate: -50% -50%;
     width: 82%;
   }
+  .title-content:has(#title-cast:not([hidden])) .title-wordmark {
+    width: 55%;
+    top: 42%;
+  }
+  .title-content:has(#title-cast:not([hidden]))::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(transparent 56%, #10151495 75%, #14191559 93%, transparent);
+    pointer-events: none;
+  }
+  .title-content:has(#title-cast:not([hidden])) :is(.title-wordmark, .title-menu) { z-index: 1; }
   .title-series { font-size: clamp(2rem, 6.05cqw, 7.75rem); }
   .title-subtitle { font-size: clamp(1.35rem, 3.75cqw, 4.95rem); }
   .title-english { font-size: clamp(.64rem, 1.45cqw, 1.95rem); }
@@ -143,6 +179,23 @@
     min-height: 100svh;
     padding: 1.7rem 6vw max(1.25rem, env(safe-area-inset-bottom));
   }
+  .title-content:has(#title-cast:not([hidden])) {
+    gap: clamp(.8rem, 3.3svh, 2rem);
+    padding-top: 1.15rem;
+  }
+  #title-cast {
+    position: relative;
+    width: calc(100% + 12vw);
+    height: clamp(9rem, 51vw, 14rem);
+    mask-image: linear-gradient(#000 64%, transparent);
+  }
+  #title-cast img { width: 63%; }
+  #title-cast [data-title-character="kurisu"] { --cast-x: 34%; --cast-y: -4%; }
+  #title-cast [data-title-character="moeka"] { --cast-x: 65%; --cast-y: -4%; }
+  #title-cast [data-title-character="ruka"] { --cast-x: 9%; --cast-y: 20%; }
+  #title-cast [data-title-character="faris"] { --cast-x: 91%; --cast-y: 20%; }
+  #title-cast [data-title-character="mayuri"] { --cast-x: 22%; --cast-y: 49%; }
+  #title-cast [data-title-character="suzuha"] { --cast-x: 77%; --cast-y: 48%; }
   .title-screen:has(#title-art:not([hidden]))::after {
     background: linear-gradient(transparent 5%, #120b0c32 50%, #130e1280);
   }
