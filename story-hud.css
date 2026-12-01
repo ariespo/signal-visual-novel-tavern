@@ -1,0 +1,341 @@
+.story-stage [data-source-dialogue] {
+  --source-dialogue-font: "Original Dialogue SC", "Microsoft YaHei", sans-serif;
+}
+
+#story[data-source-hud] {
+  display: grid;
+  place-items: center;
+  grid-template: 1fr / 1fr;
+  background: #070a0c;
+}
+
+.story-stage {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, calc(100svh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+}
+
+.story-stage > .stage::after {
+  display: none;
+}
+
+.story-stage .story-interface {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 26.851852%;
+  margin: 0;
+}
+
+.story-stage :is(.dialogue, .dialogue-box) {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: #151a21;
+}
+
+.story-stage :is(.dialogue, .dialogue-box):has(.hud-image:not([hidden])) {
+  background: transparent;
+}
+
+.story-stage .advance {
+  position: relative;
+  display: block;
+  height: 85%;
+  min-height: 0;
+  padding: .85cqw 5cqw 0 6.666667cqw;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  align-content: start;
+}
+
+.story-stage .advance:is(:hover, :active) { background: transparent; }
+
+.story-stage .advance:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline-offset: -3px;
+}
+
+.story-stage .speaker {
+  display: block;
+  min-height: 0;
+  color: #f2f2e9;
+  font-size: 1.6cqw;
+  line-height: 1.4;
+}
+
+.story-stage .line {
+  font-size: 2.083333cqw;
+  line-height: 1.725;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+
+.story-stage .advance-marker {
+  position: absolute;
+  right: 5cqw;
+  bottom: 1cqw;
+  font-size: 1.15cqw;
+}
+
+/* MSGWIN.normal uses a 1920×290 atlas icon with a (960, 140) pivot. */
+[data-source-dialogue] {
+  transition: opacity 250ms linear;
+}
+
+[data-source-dialogue][data-source-visible="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-source-dialogue][data-source-instant="true"] {
+  transition: none;
+}
+
+.story-stage [data-source-dialogue] .speaker[hidden],
+.story-stage [data-source-dialogue][data-source-speaker="false"] .speaker {
+  display: none;
+}
+
+@container (width > 48rem) {
+  .story-stage [data-source-dialogue] .advance {
+    padding-top: 2.9cqw;
+  }
+
+  .story-stage [data-source-dialogue] .line {
+    font-family: var(--source-dialogue-font, inherit);
+    letter-spacing: -.052083cqw;
+    color: #fff;
+    text-shadow: .104167cqw .104167cqw #504545;
+  }
+
+  .story-stage [data-source-dialogue] .speaker {
+    position: absolute;
+    left: 6.666667cqw;
+    top: -.9cqw;
+    display: grid;
+    place-items: center;
+    min-width: 11.770833cqw;
+    min-height: 3.072917cqw;
+    color: #291f2e;
+    font-family: var(--source-dialogue-font, inherit);
+    padding: 0 .7cqw;
+    background: var(--vn-hud-source-name-png, none) center / 100% 100% no-repeat;
+  }
+
+  .story-stage [data-source-dialogue]:not([data-source-ending="true"]) .advance-marker {
+    inset: var(--source-wait-y, auto) auto auto var(--source-wait-x, auto);
+    transform: translate(-50%, -50%);
+    font-size: 0;
+    width: 2.604167cqw;
+    height: 2.604167cqw;
+    background: var(--vn-hud-source-wait-png, none) 47.222222% center / 3700% 100% no-repeat;
+    visibility: hidden;
+  }
+
+  .story-stage [data-source-dialogue][data-source-waiting="true"] .advance-marker {
+    visibility: visible;
+    animation: source-wait-entry 283.333ms steps(17) both,
+      source-wait-loop 333.333ms steps(20, jump-none) 283.333ms infinite;
+  }
+}
+
+@keyframes source-wait-entry {
+  from { background-position-x: 0%; }
+  to { background-position-x: 47.222222%; }
+}
+
+@keyframes source-wait-loop {
+  from { background-position-x: 47.222222%; }
+  to { background-position-x: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-stage [data-source-dialogue],
+  .story-stage [data-source-dialogue][data-source-waiting="true"] .advance-marker {
+    animation: none;
+    transition: none;
+  }
+}
+
+.story-stage .choices {
+  position: absolute;
+  inset: auto 0 calc(100% + 1cqw);
+  z-index: 1;
+  margin: 0 auto;
+}
+
+.story-hud-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#story .story-hud-controls > button {
+  position: absolute;
+  left: var(--left);
+  top: 96.018519%;
+  width: var(--width);
+  height: 2.962963%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: var(--art) center var(--frame, 0%) / 100% 400% no-repeat;
+  color: transparent;
+  font-size: 0;
+  pointer-events: auto;
+}
+
+.story-hud-controls > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--art) center 33.333333% / 100% 400% no-repeat;
+  opacity: 0;
+  transition: opacity 150ms linear;
+}
+
+.story-hud-controls > button:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)):not(:disabled, [aria-pressed="true"], [aria-expanded="true"])::after {
+  opacity: 1;
+}
+
+.story-hud-controls > button[aria-pressed="true"],
+.story-hud-controls > button[aria-expanded="true"] {
+  --frame: 33.333333%;
+}
+
+.story-hud-controls > button:active:not(:disabled) {
+  --frame: 66.666667%;
+}
+
+.story-hud-controls > button:active:not(:disabled)::after,
+.story-hud-controls > button:disabled::after {
+  opacity: 0;
+  transition: none;
+}
+
+.story-hud-controls > button:disabled {
+  --frame: 100%;
+}
+
+.story-hud-controls #system {
+  --left: .520833%;
+  --width: 6.354167%;
+  --art: var(--vn-hud-system-png, none);
+}
+
+.story-hud-controls #auto {
+  --left: 7.395833%;
+  --width: 4.791667%;
+  --art: var(--vn-hud-auto-png, none);
+}
+
+.story-hud-controls #skip {
+  --left: 12.5%;
+  --width: 4.791667%;
+  --art: var(--vn-hud-skip-png, none);
+}
+
+.story-hud-controls #phone {
+  --left: 93.802083%;
+  --width: 5.572917%;
+  --art: var(--vn-hud-phone-png, none);
+}
+
+@container (max-width: 48rem) {
+  .story-stage .story-interface {
+    height: auto;
+    min-height: 9.75rem;
+  }
+
+  .story-stage :is(.dialogue, .dialogue-box) {
+    height: auto;
+  }
+
+  .story-stage .advance {
+    height: auto;
+    min-height: 9.75rem;
+    padding: .6rem 5% 3.55rem;
+  }
+
+  .story-stage .speaker,
+  .story-stage .advance-marker {
+    font-size: .85rem;
+  }
+
+  .story-stage .line {
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  .story-stage .advance-marker {
+    bottom: 3rem;
+  }
+
+  .story-hud-controls {
+    inset: auto .5rem .2rem;
+    display: flex;
+    gap: .25rem;
+  }
+
+  #story .story-hud-controls > button {
+    position: static;
+    width: auto;
+    height: auto;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-inline: .5rem;
+    border: 1px solid #8b9eab;
+    border-radius: .2rem;
+    color: #f2f2e9;
+    background: #141d24ec;
+    font-size: .88rem;
+  }
+
+  .story-hud-controls > button::after {
+    display: none;
+  }
+
+  #story .story-hud-controls > button:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus), [aria-pressed="true"], [aria-expanded="true"]):not(:disabled) {
+    border-color: #ffc279;
+    color: #ffc279;
+  }
+
+  #story .story-hud-controls > button:active:not(:disabled) {
+    color: #141d24;
+    background: #ffc279;
+  }
+
+  #story .story-hud-controls > button:disabled {
+    color: #a5a8aa;
+    border-color: #596771;
+  }
+
+  .story-hud-controls #phone {
+    margin-inline-start: auto;
+  }
+}
+
+:root[data-reduced-motion="true"] .story-hud-controls > button::after {
+  transition-duration: .001s;
+}
+
+@media (max-width: 48rem) and (orientation: portrait) {
+  .story-stage {
+    aspect-ratio: auto;
+    padding-top: 56.25%;
+  }
+
+  .story-stage > .stage {
+    inset: 0 0 auto;
+    aspect-ratio: 16 / 9;
+  }
+
+  .story-stage .story-interface {
+    position: relative;
+  }
+}

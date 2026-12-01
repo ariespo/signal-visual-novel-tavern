@@ -1,0 +1,976 @@
+import { story, createProgress, advance, readHistory, canSkip } from './story.mjs';
+import { focusSourceGroup, initTitleNavigation, mountWipeButton } from './title-ui.mjs';
+import { installInteractionAudio, setSourceInput } from './source-interaction.mjs';
+import { installSourceGamepad } from './source-gamepad.mjs';
+import { createStageCatalog } from './stage-model.mjs';
+import { createStage } from './stage.mjs';
+import { buildAssetLibrary } from './asset-library.mjs';
+import { initializeNativeConfigPages } from './native-config-pages.mjs';
+import { addHistoryReplay, mountStoryPages } from './native-story-pages.mjs';
+import { mountSourceDialogueHud } from './source-dialogue-hud.mjs';
+import { createTextSpeech, sourceVoiceLevels } from './portrait-performance.mjs';
+import { mountNativeTitlePages } from './native-page-shell.mjs';
+import { initNativeArchivePages } from './native-archive-pages.mjs';
+import { mountNativeDiscoveryPages } from './native-discovery-pages.mjs';
+import { mountNativeTips } from './native-tips.mjs';
+import { createSaveSlots, writeSaveSlot } from './save-slots.mjs';
+import { compileFloorScript } from './floor-script.mjs';
+import { floorOptions } from './floor-resources.mjs';
+import { createBackgroundTransition } from './background-transition.mjs';
+import { createStoryMusic } from './music-transition.mjs';
+import { assetUrl, hasMediaBase } from './asset-url.mjs';
+import { isTavernFloor, readTavernFloor, readTavernState } from './tavern-floor.mjs';
+
+const $ = (id) => document.getElementById(id);
+const title = $('title');
+const storyScreen = $('story');
+const advanceButton = $('advance');
+const choices = $('choices');
+const speaker = $('speaker');
+const line = $('line');
+const marker = $('advance-marker');
+const historyDialog = $('history-dialog');
+const settingsDialog = $('settings-dialog');
+const libraryDialog = $('extra-dialog');
+const dialogParents = new WeakMap();
+let confirmAction;
+const stage = $('stage');
+const dialogueHud = mountSourceDialogueHud({
+  dialogue: advanceButton.closest('.dialogue'), line, marker, advance: advanceButton,
+});
+
+const inTavern = isTavernFloor();
+const currentFloor = readTavernFloor();
+let floorSeed = 0;
+for (const letter of currentFloor?.text ?? '') floorSeed = Math.imul(floorSeed, 31) + letter.codePointAt(0) | 0;
+const storageKey = inTavern
+  ? 'signal-visual-novel/tavern/' + (currentFloor?.messageId ?? 'unknown') + '/' + floorSeed + '/'
+  : 'signal-visual-novel/public/v1/';
+function read(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey + key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function write(key, value) {
+  try {
+    localStorage.setItem(storageKey + key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const seenData = read('seen', []);
+const seen = new Set(Array.isArray(seenData) ? seenData : []);
+let saves = createSaveSlots(read('saveArchive', null), read('save', null), read('quickSave', null));
+let progress = createProgress();
+let activeStory = story;
+let floorStory = null;
+let resumedAt = performance.now();
+let priorPlaySeconds = 0;
+const settings = {
+  music: 55, effects: 65, textSpeed: 25, reduceMotion: false,
+  ...read('settings', {}),
+};
+if (settings.textSpeed === 24) settings.textSpeed = 25;
+let mode = '';
+let textTimer;
+let modeTimer;
+let choiceTimer;
+let hudHidden = false;
+let noticeTimer;
+let revealed = false;
+let audioUnlocked = false;
+let stageCue = 0;
+let stageVoice = null;
+let stageTextSpeech = null;
+let linePending = false;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+async function jsonOr(url, fallback) {
+  if (!hasMediaBase()) return fallback;
+  try {
+    const response = await fetch(assetUrl(url), { signal: AbortSignal.timeout(2500) });
+    return (response.ok ? await response.json() : null) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const [mediaFiles, portraits, effects, bundled, portraitPerformances, portraitSupply] = await Promise.all([
+  jsonOr('/assets.json', []),
+  jsonOr('/assets/imported/characters/index.json', {}),
+  jsonOr('/assets/imported/effects/index.json', {}),
+  jsonOr('/stage-effects.json', {}),
+  jsonOr('/portrait-performances.json', {}),
+  jsonOr('/portrait-performance', {}),
+]);
+const catalog = createStageCatalog({
+  local: mediaFiles, characters: portraits.characters, effects: effects.effects,
+  bundledEffects: bundled.effects,
+  performances: portraitPerformances.entries,
+  loadPerformance: portraitSupply.available ? async (character, variant, expression, action) => {
+    const query = new URLSearchParams({ character, variant, expression, action });
+    const response = await fetch(assetUrl('/portrait-performance?' + query));
+    if (response.status === 400) return null;
+    if (!response.ok) throw new Error('Portrait performance unavailable');
+    return response.json();
+  } : undefined,
+});
+const presentation = createStage(stage, catalog);
+const background = createBackgroundTransition($('background'));
+
+const isFloorSave = (snapshot) => snapshot?.trail?.[0] === 'floor-1';
+const storyFor = (snapshot) => snapshot ? (isFloorSave(snapshot) ? floorStory : story) : floorStory ?? story;
+async function loadFloorStory() {
+  try {
+    let text;
+    if (inTavern) {
+      text = readTavernFloor()?.text;
+    } else {
+      const response = await fetch(new URL('./demo-floor.txt', import.meta.url));
+      if (response.ok) text = await response.text();
+    }
+    if (!text) return false;
+    const { graph, warnings } = compileFloorScript(text, floorOptions(catalog));
+    if (warnings.length) console.warn('试玩文本提示', warnings);
+    if (!graph['floor-1']) return false;
+    floorStory = graph;
+    return true;
+  } catch (error) {
+    console.warn('试玩文本载入失败', error);
+    return false;
+  }
+}
+
+if ([...saves.manual, ...saves.quick].some(entry => isFloorSave(entry?.snapshot))) await loadFloorStory();
+
+function media(role, extensions) {
+  const match = extensions.map((extension) => role + '.' + extension)
+    .find((name) => mediaFiles.includes(name));
+  return match ? assetUrl('/assets/local/' + match) : '';
+}
+
+const images = ['png', 'webp', 'jpg'];
+const audioFormats = ['opus', 'flac', 'ogg', 'mp3', 'wav'];
+const backgrounds = new Map([
+  ['workshop', 'background-lab'], ['rooftop', 'background-rooftop'],
+  ['roof-evening', 'background-rooftop-evening'], ['roof-night', 'background-rooftop-night'],
+]);
+function sceneImage(scene) {
+  return media(backgrounds.get(scene) ?? 'background-lab', images);
+}
+const tracks = new Map([['bgm03', media('scene-music', audioFormats)], ['bgm09', media('story-bgm09', audioFormats)]]);
+const titleSound = media('title-audio', audioFormats) || media('title-music', audioFormats);
+const titlePoster = media('title-poster', images);
+const music = new Audio();
+const storyMusic = createStoryMusic();
+const voicePlayer = new Audio();
+voicePlayer.preload = 'auto';
+music.loop = true;
+const systemSounds = new Map();
+for (const [cue, role] of [
+  ['move', 'move'], ['confirm', 'confirm'], ['cancel', 'ui-cancel'], ['error', 'ui-error'],
+  ['page', 'ui-page'], ['gamestart', 'ui-gamestart'],
+]) {
+  const source = media(role, audioFormats);
+  if (source) {
+    const sound = new Audio(source);
+    sound.preload = 'auto';
+    systemSounds.set(cue, sound);
+  }
+}
+
+function playSystemCue(cue) {
+  const sound = systemSounds.get(cue);
+  if (!audioUnlocked || !sound?.volume) return;
+  sound.currentTime = 0;
+  sound.play().catch(() => {});
+}
+
+const historyPlayer = new Audio();
+let finishHistoryReplay;
+function stopHistoryReplay() {
+  historyPlayer.pause();
+  finishHistoryReplay?.();
+}
+
+function playHistoryReplay(source) {
+  stopHistoryReplay();
+  historyPlayer.volume = settings.effects / 100;
+  historyPlayer.src = source;
+  return new Promise(resolve => {
+    const finish = () => {
+      if (finishHistoryReplay === finish) {
+        historyPlayer.onended = historyPlayer.onerror = null;
+        finishHistoryReplay = null;
+      }
+      resolve();
+    };
+    finishHistoryReplay = finish;
+    historyPlayer.onended = historyPlayer.onerror = finish;
+    historyPlayer.play().catch(finish);
+  });
+}
+historyDialog.addEventListener('close', stopHistoryReplay);
+function syncVoice() {
+  if (stageVoice && audioUnlocked && !storyScreen.hidden && !currentDialog() && mode !== 'skip' && mode !== 'force-skip') {
+    if (voicePlayer.paused && !voicePlayer.ended) voicePlayer.play().catch(() => {});
+  } else {
+    voicePlayer.pause();
+  }
+}
+
+function prepareVoice(node) {
+  voicePlayer.pause();
+  stageVoice = null;
+  const cue = node?.voice;
+  const source = cue && media(cue.audio, audioFormats);
+  if (!source || !cue.actor || !Array.isArray(cue.vols)) return;
+  voicePlayer.src = source;
+  stageVoice = {
+    ...cue,
+    levels: sourceVoiceLevels(cue.vols),
+    clock: () => voicePlayer.paused || voicePlayer.ended ? NaN : voicePlayer.currentTime,
+  };
+  syncVoice();
+}
+
+function stopTextSpeech() {
+  stageTextSpeech?.stop();
+  stageTextSpeech = null;
+}
+
+function syncAudio() {
+  syncVoice();
+  if (title.hidden) {
+    music.pause();
+    const track = tracks.get(activeStory[progress.id].music ?? 'bgm03') ?? '';
+    storyMusic.sync(track, { enabled: audioUnlocked, volume: music.volume });
+    return;
+  }
+  storyMusic.stop();
+  const track = settingsDialog.open ? media('title-settings-music', audioFormats)
+    : currentDialog()?.hasAttribute('data-cover-stage') ? '' : titleSound;
+  if (audioUnlocked && track && music.volume) {
+    if (music.getAttribute('src') !== track) music.src = track;
+    if (music.paused) music.play().catch(() => {});
+  } else {
+    music.pause();
+  }
+}
+
+function refreshSettings() {
+  $('music-volume').value = settings.music;
+  $('effect-volume').value = settings.effects;
+  $('text-speed').value = settings.textSpeed;
+  $('reduced-motion').checked = settings.reduceMotion;
+  music.volume = Number($('music-volume').value) / 100;
+  for (const sound of systemSounds.values()) sound.volume = settings.effects / 100;
+  document.documentElement.dataset.reducedMotion = settings.reduceMotion;
+  syncAudio();
+}
+
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  if (!title.hidden) playSystemCue('gamestart');
+  if (!storyScreen.hidden) syncStage();
+  $('enable-sound').hidden = true;
+  syncAudio();
+}
+$('enable-sound').hidden = !titleSound;
+$('enable-sound').addEventListener('click', unlockAudio);
+document.addEventListener('pointerdown', unlockAudio, { once: true });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab' && event.key !== 'Shift') unlockAudio();
+});
+
+function setImage(element, source) {
+  if (!source) {
+    element.hidden = true;
+    return;
+  }
+  if (element.getAttribute('src') === source && !element.hidden) return;
+  element.src = source;
+  element.hidden = false;
+}
+
+function syncStage() {
+  if (linePending) return;
+  presentation.render(activeStory[progress.id], {
+    cue: stageCue,
+    animate: !settings.reduceMotion && !reducedMotion.matches,
+    audio: audioUnlocked,
+    volume: music.volume,
+    voice: stageVoice,
+    textSpeech: stageTextSpeech,
+  });
+}
+reducedMotion.addEventListener('change', () => {
+  if (!storyScreen.hidden) {
+    background.show(sceneImage(activeStory[progress.id].scene), { animate: !settings.reduceMotion && !reducedMotion.matches });
+    syncStage();
+  }
+});
+
+setImage($('title-art'), titlePoster || media('title-art', images));
+setImage($('hud'), media('hud-dialogue', images));
+title.toggleAttribute('data-source-poster', Boolean(titlePoster));
+initTitleNavigation(document.querySelector('.title-menu'));
+for (const [id, role] of [
+  ['new-game', 'title-start'], ['continue', 'title-load'], ['title-extra', 'title-extra'],
+  ['title-settings', 'title-settings'], ['title-help', 'title-help'],
+]) {
+  if (media(role, images)) mountWipeButton($(id));
+}
+focusSourceGroup(choices, { vertical: true });
+
+function notice(message) {
+  clearTimeout(noticeTimer);
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 1600);
+}
+
+function refreshSaveButtons() {
+  const hasManual = saves.manual.some(Boolean);
+  const hasQuick = saves.quick.some(Boolean);
+  $('continue').disabled = !hasManual && !hasQuick;
+  $('continue-load').disabled = $('load').disabled = !hasManual;
+  $('continue-quick').disabled = $('quick-load').disabled = !hasQuick;
+}
+
+function currentDialog() {
+  return document.querySelector('dialog[open]');
+}
+
+function setMode(value) {
+  mode = value;
+  if ((mode === 'skip' || mode === 'force-skip') && stageTextSpeech) {
+    stopTextSpeech();
+    syncStage();
+  }
+  syncVoice();
+  $('auto').setAttribute('aria-pressed', String(value === 'auto'));
+  $('skip').setAttribute('aria-pressed', String(value === 'skip' || value === 'force-skip'));
+  scheduleMode();
+}
+
+function scheduleMode() {
+  clearTimeout(modeTimer);
+  if (linePending || storyScreen.hidden || currentDialog()) return;
+  const node = activeStory[progress.id];
+  if (node.choices || node.ending || (mode === 'skip' && !canSkip(progress, seen, activeStory))) {
+    mode = '';
+    $('auto').setAttribute('aria-pressed', 'false');
+    $('skip').setAttribute('aria-pressed', 'false');
+    return;
+  }
+  if (mode === 'skip' || mode === 'force-skip') modeTimer = setTimeout(() => step(true), 170);
+  if (mode === 'auto' && revealed) {
+    modeTimer = setTimeout(() => step(true), Math.max(1250, node.text.length * 65, stageTextSpeech?.remaining() ?? 0));
+  }
+}
+
+function revealLine() {
+  const node = activeStory[progress.id];
+  clearInterval(textTimer);
+  line.textContent = node.text;
+  document.getElementById('spoken-dialogue').textContent = node.speaker ? node.speaker + '：' + node.text : node.text;
+  advanceButton.setAttribute('aria-label', node.ending ? '返回标题' : '继续对话');
+  marker.textContent = node.ending ? '返回标题 ↵' : '';
+  dialogueHud.update({
+    speaker: node.speaker, waiting: !node.choices, ending: Boolean(node.ending), visible: !hudHidden && node.hud?.visible !== false,
+  });
+  revealed = true;
+  if (!seen.has(progress.id)) {
+    seen.add(progress.id);
+    write('seen', [...seen]);
+  }
+  choices.hidden = !node.choices;
+  if (!choices.hidden) {
+    choices.dataset.choiceState = 'show';
+    advanceButton.tabIndex = -1;
+    if (document.activeElement === advanceButton) advanceButton.blur();
+  }
+  scheduleMode();
+}
+
+async function renderLine(instant = false) {
+  clearTimeout(choiceTimer);
+  choiceTimer = undefined;
+  delete storyScreen.dataset.choicePending;
+  clearInterval(textTimer);
+  clearTimeout(modeTimer);
+  stopTextSpeech();
+  const node = activeStory[progress.id];
+  const cue = ++stageCue;
+  choices.hidden = true;
+  revealed = false;
+  if (mode === 'skip' && !canSkip(progress, seen, activeStory)) setMode('');
+  const image = sceneImage(node.scene);
+  if (!background.ready(image)) {
+    linePending = true;
+    await background.show(image, { animate: !instant && !settings.reduceMotion && !reducedMotion.matches });
+    if (cue !== stageCue || storyScreen.hidden) return;
+  }
+  linePending = false;
+  stage.dataset.scene = node.scene;
+  const speaking = !instant && mode !== 'skip' && mode !== 'force-skip' && node;
+  prepareVoice(speaking || null);
+  if (speaking?.speaker && speaking.focus && !stageVoice) {
+    stageTextSpeech = createTextSpeech(speaking.focus, speaking.text);
+    stageTextSpeech.pause(Boolean(currentDialog()));
+  }
+  syncAudio();
+  syncStage();
+  if (node.next && speaking) {
+    presentation.prepare(activeStory[node.next], { motion: !settings.reduceMotion && !reducedMotion.matches });
+  }
+  speaker.textContent = node.speaker || '';
+  speaker.hidden = !node.speaker;
+  dialogueHud.update({
+    speaker: node.speaker, ending: Boolean(node.ending), visible: !hudHidden && node.hud?.visible !== false,
+    instant: instant || Boolean(node.hud?.instant),
+  });
+  line.textContent = '';
+  marker.textContent = '';
+  advanceButton.tabIndex = 0;
+  advanceButton.setAttribute('aria-label', '显示完整台词');
+  delete choices.dataset.choiceState;
+  choices.replaceChildren();
+  for (const [index, choice] of (node.choices || []).entries()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'env-choice';
+    if (seen.has(choice.next)) button.dataset.read = '';
+    const artwork = document.createElement('span');
+    artwork.className = 'env-choice-art';
+    artwork.setAttribute('aria-hidden', 'true');
+    const glow = document.createElement('span');
+    glow.className = 'env-choice-glow';
+    artwork.append(glow);
+    const label = document.createElement('span');
+    label.className = 'env-choice-label';
+    label.textContent = choice.label;
+    button.append(artwork, label);
+    button.addEventListener('click', () => {
+      if (choiceTimer) return;
+      button.dataset.committed = '';
+      choices.dataset.choiceState = 'hide';
+      storyScreen.dataset.choicePending = '';
+      for (const option of choices.querySelectorAll('button')) {
+        if (option !== button) option.disabled = true;
+      }
+      button.dataset.sourcePressSound = 'none';
+      const commit = () => {
+        progress = advance(progress, index, activeStory);
+        renderLine();
+        advanceButton.focus();
+      };
+      if (settings.reduceMotion || reducedMotion.matches) commit();
+      // The source plays the button's press and the parent hide concurrently.
+      else choiceTimer = setTimeout(commit, 15 * 1000 / 60);
+    });
+    choices.append(button);
+  }
+  if (instant || !settings.textSpeed || mode === 'skip' || mode === 'force-skip') {
+    revealLine();
+    return;
+  }
+  const characters = Array.from(node.text);
+  let count = 0;
+  textTimer = setInterval(() => {
+    count += 1;
+    if (count >= characters.length) {
+      revealLine();
+    } else {
+      line.textContent = characters.slice(0, count).join('');
+    }
+  }, settings.textSpeed);
+}
+
+function setDialogueHidden(hidden) {
+  hudHidden = hidden;
+  const node = activeStory[progress.id];
+  dialogueHud.update({
+    speaker: node.speaker, waiting: revealed && !node.choices && !node.ending,
+    ending: Boolean(node.ending), visible: !hidden && node.hud?.visible !== false,
+  });
+}
+
+function step(fromTimer = false) {
+  if (choiceTimer || linePending) return;
+  if (hudHidden && !fromTimer) {
+    setDialogueHidden(false);
+    return;
+  }
+  const node = activeStory[progress.id];
+  if (!revealed) {
+    stopTextSpeech();
+    syncStage();
+    revealLine();
+    return;
+  }
+  if (node.ending) {
+    showTitle();
+    return;
+  }
+  if (node.choices) return;
+  progress = advance(progress, undefined, activeStory);
+  renderLine();
+}
+
+function showStory(snapshot = null, playSeconds = 0) {
+  currentDialog()?.close();
+  setMode('');
+  activeStory = storyFor(snapshot);
+  progress = createProgress(snapshot, activeStory);
+  background.reset();
+  linePending = false;
+  hudHidden = false;
+  priorPlaySeconds = playSeconds || 0;
+  resumedAt = performance.now();
+  title.hidden = true;
+  storyScreen.hidden = false;
+  refreshSettings();
+  renderLine(Boolean(snapshot)).then(() => {
+    if (!storyScreen.hidden && !currentDialog() && choices.hidden) advanceButton.focus();
+  });
+}
+
+async function startNewStory() {
+  const start = $('new-game');
+  if (start.hasAttribute('aria-busy')) return;
+  start.setAttribute('aria-busy', 'true');
+  const loaded = await loadFloorStory();
+  start.removeAttribute('aria-busy');
+  if (title.hidden || currentDialog()) return;
+  if (inTavern && !loaded) {
+    notice('这个楼层没有可播放的演出文本');
+    return;
+  }
+  showStory();
+  if (!loaded) notice(floorStory ? '试玩文本读取失败，已打开上次载入的版本' : '试玩文本读取失败，已打开备用剧情');
+}
+
+function showTitle() {
+  clearTimeout(choiceTimer);
+  choiceTimer = undefined;
+  delete storyScreen.dataset.choicePending;
+  currentDialog()?.close();
+  setMode('');
+  clearInterval(textTimer);
+  clearTimeout(modeTimer);
+  storyScreen.hidden = true;
+  background.reset();
+  linePending = false;
+  stopTextSpeech();
+  prepareVoice(null);
+  presentation.render({}, { cue: ++stageCue });
+  title.hidden = false;
+  refreshSettings();
+  $('new-game').focus();
+}
+
+function useButton(id, action) {
+  const control = $(id);
+  control.addEventListener('click', () => {
+    if (!choiceTimer || !storyScreen.contains(control)) action();
+  });
+}
+function openDialog(dialog, parent = null) {
+  currentDialog()?.close();
+  dialogParents.set(dialog, parent);
+  dialog.showModal();
+  refreshDialogState();
+}
+
+function returnFromDialog(dialog) {
+  const parent = dialogParents.get(dialog);
+  if (parent) openDialog(parent, dialogParents.get(parent));
+  else dialog.close();
+  refreshDialogState();
+}
+
+function askConfirmation(text, action, parent) {
+  $('confirm-text').textContent = text;
+  confirmAction = action;
+  openDialog($('confirm-dialog'), parent);
+}
+
+function refreshDialogState() {
+  $('system').setAttribute('aria-expanded', String($('system-dialog').open));
+  $('phone').setAttribute('aria-expanded', String($('phone-dialog').open));
+  syncAudio();
+  if (stageTextSpeech) {
+    stageTextSpeech.pause(Boolean(currentDialog()));
+    syncStage();
+  }
+  scheduleMode();
+}
+
+function saveTo(kind, index) {
+  const elapsed = priorPlaySeconds + (performance.now() - resumedAt) / 1000;
+  const next = writeSaveSlot(saves, kind, index, progress, new Date().toISOString(), elapsed);
+  if (!write('saveArchive', next)) {
+    currentDialog()?.close();
+    playSystemCue('error');
+    notice('存档失败');
+    return;
+  }
+  saves = next;
+  refreshSaveButtons();
+  currentDialog()?.close();
+  notice(kind === 'quick' ? '已快速存档' : '已存档');
+}
+
+function showArchive(kind) {
+  const parent = currentDialog();
+  archive.render(kind, kind === 'quick' ? saves.quick : saves.manual);
+  openDialog($(kind + '-dialog'), parent);
+}
+
+async function selectSaveSlot(kind, index) {
+  const entry = (kind === 'quick' ? saves.quick : saves.manual)[index];
+  if (kind === 'save') {
+    if (entry) askConfirmation('覆盖这个存档？', () => saveTo('manual', index), $('save-dialog'));
+    else saveTo('manual', index);
+  } else if (entry) {
+    if (isFloorSave(entry.snapshot) && !floorStory) {
+      const openingDialog = currentDialog();
+      const loaded = await loadFloorStory();
+      if (currentDialog() !== openingDialog) return;
+      if (!loaded) {
+        notice('暂时无法读取试玩文本，存档仍然保留');
+        return;
+      }
+    }
+    showStory(entry.snapshot, entry.playSeconds);
+    notice(kind === 'quick' ? '已快速读档' : '已读档');
+  }
+}
+
+function listsTo(element, entries) {
+  element.replaceChildren(...entries.map(({ speaker: name, text }) => {
+    const item = document.createElement('li');
+    item.textContent = name ? name + '：' + text : text;
+    return item;
+  }));
+}
+
+function visibleHistory() {
+  return readHistory(progress, activeStory).slice(0, revealed ? undefined : -1);
+}
+
+for (const [role, caption] of [
+  ['background-lab', '设备室'],
+  ['background-rooftop', '天台（白天）'],
+  ['event-photo', '事件 CG'],
+  ['background-rooftop-evening', '天台（黄昏）'],
+  ['background-rooftop-night', '天台（夜间）'],
+]) {
+  const source = media(role, images);
+  if (!source) continue;
+  const figure = document.createElement('figure');
+  const image = new Image();
+  image.alt = '';
+  image.loading = 'lazy';
+  image.src = source;
+  const label = document.createElement('figcaption');
+  label.textContent = caption;
+  figure.append(image, label);
+  $('gallery').append(figure);
+}
+
+mountNativeTitlePages();
+initializeNativeConfigPages();
+mountStoryPages();
+mountNativeTips();
+const discovery = mountNativeDiscoveryPages();
+
+buildAssetLibrary($('asset-library'), catalog);
+const archive = initNativeArchivePages({
+  onSlot: selectSaveSlot,
+  describe(snapshot) {
+    const graph = storyFor(snapshot);
+    if (!graph) return { label: '试玩文本暂不可用', image: '' };
+    const node = graph[createProgress(snapshot, graph).id];
+    return {
+      label: node.speaker ? node.speaker + '　' + node.text : node.text,
+      image: sceneImage(node.scene),
+    };
+  },
+  tracks: [
+    { label: '标题音乐', src: titleSound },
+    { label: 'BGM02NL', src: media('title-music', audioFormats) },
+    { label: '标题设置', src: media('title-settings-music', audioFormats) },
+    { label: '剧情音乐', src: media('scene-music', audioFormats) },
+    { label: 'BGM09', src: tracks.get('bgm09') },
+  ].filter(({ src }) => src),
+  films: [...catalog.effects.values()].filter(({ video }) => video),
+  onPlayback() {
+    syncAudio();
+    return music.volume;
+  },
+});
+archive.catalogButton.addEventListener('click', () => openDialog($('catalog-dialog'), libraryDialog));
+
+useButton('new-game', startNewStory);
+useButton('continue', () => openDialog($('continue-dialog')));
+useButton('continue-load', () => showArchive('load'));
+useButton('continue-quick', () => showArchive('quick'));
+useButton('title-extra', () => openDialog($('extra-menu-dialog')));
+useButton('extra-library', () => openDialog(libraryDialog, $('extra-menu-dialog')));
+useButton('extra-observer', () => {
+  discovery.refresh(seen);
+  openDialog($('observer-dialog'), $('extra-menu-dialog'));
+});
+useButton('extra-clearlist', () => {
+  discovery.refresh(seen);
+  openDialog($('clearlist-dialog'), $('extra-menu-dialog'));
+});
+useButton('extra-tips', () => openDialog($('tips-dialog'), currentDialog() === $('extra-menu-dialog') ? $('extra-menu-dialog') : null));
+useButton('title-help', () => openDialog($('help-dialog')));
+useButton('story-help', () => openDialog($('help-dialog'), $('system-dialog')));
+function toggleFullscreen() {
+  const change = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
+  change?.catch(() => notice('无法切换全屏'));
+}
+useButton('story-fullscreen', toggleFullscreen);
+useButton('back-title', () => askConfirmation('要返回标题画面吗？', showTitle, $('system-dialog')));
+useButton('confirm-yes', () => confirmAction?.());
+$('confirm-no').dataset.sourcePressSound = 'cancel';
+useButton('confirm-no', () => returnFromDialog($('confirm-dialog')));
+useButton('advance', step);
+useButton('system', () => openDialog($('system-dialog')));
+useButton('load', () => showArchive('load'));
+useButton('quick-load', () => showArchive('quick'));
+useButton('save', () => showArchive('save'));
+useButton('quick-save', () => saveTo('quick', 0));
+useButton('history', () => {
+  const list = $('history-list');
+  listsTo(list, visibleHistory());
+  for (const [index, item] of [...list.children].entries()) {
+    const audio = activeStory[progress.trail[index]]?.voice?.audio;
+    const source = audio && media(audio, audioFormats);
+    if (source) addHistoryReplay(item, () => playHistoryReplay(source));
+  }
+  openDialog(historyDialog, currentDialog() === $('system-dialog') ? $('system-dialog') : null);
+});
+$('phone').dataset.sourcePressSound = 'none';
+useButton('phone', () => {
+  if (mode === 'skip' || mode === 'force-skip') {
+    playSystemCue('error');
+    return;
+  }
+  playSystemCue('confirm');
+  const messages = visibleHistory().filter(({ speaker: name }) => name === '扬声器');
+  $('phone-empty').hidden = messages.length > 0;
+  listsTo($('phone-list'), messages);
+  openDialog($('phone-dialog'));
+});
+useButton('auto', () => setMode(mode === 'auto' ? '' : 'auto'));
+$('skip').dataset.sourcePressSound = 'none';
+useButton('skip', () => {
+  playSystemCue(mode === 'skip' || canSkip(progress, seen, activeStory) ? 'confirm' : 'error');
+  if (mode === 'skip') {
+    setMode('');
+  } else if (canSkip(progress, seen, activeStory)) {
+    setMode('skip');
+  } else {
+    notice('到达未读台词或剧情选项');
+  }
+});
+for (const id of ['title-settings', 'story-settings']) {
+  useButton(id, () => openDialog(settingsDialog, id === 'story-settings' ? $('system-dialog') : null));
+}
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    playSystemCue('cancel');
+    returnFromDialog(dialog);
+  });
+  dialog.addEventListener('submit', event => {
+    if (event.target.getAttribute('method') !== 'dialog') return;
+    event.preventDefault();
+    returnFromDialog(dialog);
+  });
+  dialog.addEventListener('close', refreshDialogState);
+}
+for (const id of ['music-volume', 'effect-volume', 'text-speed', 'reduced-motion']) {
+  $(id).addEventListener('input', () => {
+    settings.music = Number($('music-volume').value);
+    settings.effects = Number($('effect-volume').value);
+    settings.textSpeed = Number($('text-speed').value);
+    settings.reduceMotion = $('reduced-motion').checked;
+    write('settings', settings);
+    refreshSettings();
+    if (!storyScreen.hidden) {
+      if (id === 'reduced-motion') {
+        background.show(sceneImage(activeStory[progress.id].scene), { animate: !settings.reduceMotion && !reducedMotion.matches });
+      }
+      syncStage();
+    }
+  });
+}
+installInteractionAudio(document, { play: playSystemCue, unlock: unlockAudio });
+
+const stageSurface = storyScreen.querySelector('.story-stage');
+stageSurface.addEventListener('click', event => {
+  if (!currentDialog() && !event.target.closest('button, input, select, dialog')) step();
+});
+stageSurface.addEventListener('auxclick', event => {
+  if (event.button !== 1 || currentDialog()) return;
+  event.preventDefault();
+  $('phone').click();
+});
+stageSurface.addEventListener('wheel', event => {
+  if (event.ctrlKey || event.deltaY >= 0 || currentDialog()) return;
+  event.preventDefault();
+  $('history').click();
+}, { passive: false });
+function requestDialogBack(dialog) {
+  const scope = dialog.querySelector('.archive-viewer:not([hidden])') ?? dialog;
+  const active = scope.contains(document.activeElement) ? document.activeElement : scope;
+  const unhandled = active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  if (unhandled) dialog.requestClose();
+}
+document.addEventListener('contextmenu', event => {
+  const dialog = currentDialog();
+  if (dialog) {
+    event.preventDefault();
+    requestDialogBack(dialog);
+  } else if (!storyScreen.hidden && stageSurface.contains(event.target)) {
+    event.preventDefault();
+    setDialogueHidden(!hudHidden);
+  }
+});
+
+const storyKeys = {
+  '1': 'system', F2: 'history', Insert: 'history', F3: 'auto', Delete: 'auto', F4: 'extra-tips',
+  F8: 'quick-save', F11: 'story-fullscreen', e: 'skip', z: 'phone', c: 'phone',
+};
+let forceSkipKey;
+let modeBeforeForce = '';
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || choiceTimer || storyScreen.hidden || currentDialog() || event.altKey || event.metaKey) return;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (key === 'q' || key === 'Control') {
+    if (!forceSkipKey && !choiceTimer) {
+      forceSkipKey = key;
+      modeBeforeForce = mode;
+      setMode('force-skip');
+    }
+    event.preventDefault();
+    return;
+  }
+  if (event.ctrlKey) return;
+  if (!choices.hidden && !choices.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Tab'].includes(key)) {
+    const options = [...choices.querySelectorAll('button:enabled')];
+    options.at(key === 'ArrowUp' || event.shiftKey ? -1 : 0)?.focus();
+    event.preventDefault();
+    return;
+  }
+  const target = storyKeys[key];
+  if (target && !event.repeat) {
+    event.preventDefault();
+    $(target).click();
+  } else if ((key === 'Backspace' || key === 'x') && !event.repeat) {
+    event.preventDefault();
+    setDialogueHidden(!hudHidden);
+  } else if (key === 'Escape' && !event.repeat) {
+    event.preventDefault();
+    askConfirmation('要返回标题画面吗？', showTitle, null);
+  } else if (['Enter', ' '].includes(key)) {
+    if (event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (event.target.closest('button, input, select')) return;
+    event.preventDefault();
+    advanceButton.click();
+  }
+});
+function releaseForceSkip() {
+  if (!forceSkipKey) return;
+  forceSkipKey = null;
+  if (mode === 'force-skip') setMode(modeBeforeForce);
+}
+document.addEventListener('keyup', event => {
+  if (event.key.toLowerCase() === forceSkipKey?.toLowerCase()) releaseForceSkip();
+});
+window.addEventListener('blur', releaseForceSkip);
+
+function sendControllerInput(key, type) {
+  const dialog = currentDialog();
+  const preview = dialog?.querySelector('.archive-viewer:not([hidden])');
+  const scope = preview || dialog || (!title.hidden ? title.querySelector('.title-menu') : storyScreen);
+  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled')]
+    .filter(control => control.getClientRects().length && !control.closest('[inert]'));
+  setSourceInput(document, 'gamepad');
+  const control = targets.includes(document.activeElement) ? document.activeElement : null;
+  if (type === 'keyup') {
+    (control || scope).dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+    return;
+  }
+  if (key === 'Backspace' && dialog) {
+    requestDialogBack(dialog);
+    return;
+  }
+  const handled = !(control || scope).dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+  if (handled) return;
+  if (key === 'Enter') {
+    if (control?.matches('button, input[type="checkbox"]')) control.click();
+    else if (!control && (dialog || !title.hidden)) targets[0]?.focus();
+    return;
+  }
+  if (!key.startsWith('Arrow')) return;
+  if (control?.type === 'range') {
+    if (key === 'ArrowRight' || key === 'ArrowUp') control.stepUp();
+    else control.stepDown();
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  const direction = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
+  const index = targets.indexOf(control);
+  if (targets.length) targets[(Math.max(index, 0) + (index < 0 ? 0 : direction) + targets.length) % targets.length].focus();
+}
+installSourceGamepad(sendControllerInput);
+
+refreshSaveButtons();
+refreshSettings();
+
+if (inTavern) {
+  const status = document.createElement('p');
+  status.className = 'tavern-vn-status';
+  status.setAttribute('aria-label', '当前剧情状态');
+  status.hidden = true;
+  $('stage').after(status);
+
+  function refreshTavernStatus() {
+    const state = readTavernState(currentFloor?.messageId)?.stat_data;
+    const clock = [state?.全局?.日期, state?.全局?.时间].filter(value => typeof value === 'string').join(' ');
+    const player = state?.玩家;
+    status.textContent = [clock, state?.全局?.路线, player?.当前位置,
+      Number.isFinite(player?.资金) ? player.资金 + ' 円' : '']
+      .filter(value => typeof value === 'string' && value).join('　·　');
+    status.hidden = !status.textContent;
+  }
+
+  refreshTavernStatus();
+  if (typeof waitGlobalInitialized === 'function') {
+    Promise.resolve(waitGlobalInitialized('Mvu')).then(refreshTavernStatus, () => {});
+  }
+  if (typeof eventOn === 'function' && typeof tavern_events === 'object') {
+    for (const event of [tavern_events.MESSAGE_UPDATED, tavern_events.MESSAGE_SWIPED].filter(Boolean)) {
+      const subscription = eventOn(event, refreshTavernStatus);
+      if (subscription?.stop) addEventListener('pagehide', () => subscription.stop(), { once: true });
+    }
+  }
+  if (await loadFloorStory()) showStory();
+}

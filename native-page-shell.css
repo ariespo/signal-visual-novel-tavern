@@ -1,0 +1,233 @@
+dialog.native-page {
+  position: fixed;
+  inset: 0;
+  width: min(100vw, 100dvh * 16 / 9);
+  height: min(100dvh, 100vw * 9 / 16);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: #0b0f17;
+  color: #f4f5f6;
+  box-shadow: none;
+  container-type: size;
+}
+
+dialog.native-page::backdrop { background: rgb(0 0 0 / .65); }
+dialog[data-cover-stage]::backdrop { background: #050708; }
+dialog.native-title-submenu, dialog.native-confirm { background: transparent; }
+dialog.native-title-submenu::backdrop { background: transparent; }
+.native-page-surface { position: absolute; inset: 0; isolation: isolate; }
+.native-page-artwork { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+.native-page-artwork > img { position: absolute; display: block; max-width: none; }
+
+.native-page .dialog-heading h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.native-page .dialog-heading { margin: 0; }
+.native-page .dialog-heading form { position: absolute; top: 2%; right: 1.1%; z-index: 2; }
+.native-page .dialog-heading form button {
+  border: 0;
+  background: rgb(4 10 15 / .7);
+  color: white;
+  padding: 0;
+  min-height: 0;
+  width: max(26px, 2.5cqw);
+  height: max(26px, 2.5cqw);
+  font-size: max(18px, 1.35cqw);
+  line-height: 1;
+}
+.native-page .native-page-button {
+  position: absolute;
+  display: block;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  border-radius: 0;
+  color: inherit;
+}
+.native-image-button { font-size: 0; }
+.native-confirm .native-confirm-text {
+  position: absolute;
+  inset: 40% 20% auto;
+  margin: 0;
+  text-align: center;
+  font-size: max(14px, 2.05cqw);
+}
+.native-confirm .dialog-heading form { display: none; }
+
+/* envselect.nut lays out rows centrally with a pitch of (128 - 30) × 1920 / 1980. */
+.story-stage > .choices:not([hidden]) {
+  position: absolute;
+  z-index: 24;
+  inset: 28.125cqw auto auto 16.145833%;
+  width: 67.5%;
+  translate: 0 -50%;
+  display: grid;
+  gap: .366162cqw;
+  margin: 0;
+}
+.story-stage > .choices > .env-choice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 4.583333cqw;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  text-align: center;
+  font: 400 3.125cqw / 1 "Original Dialogue SC", "Microsoft YaHei", sans-serif;
+  color: #000;
+  text-shadow: none;
+}
+.story-stage > .choices > .env-choice[data-read] { color: #f5b199; }
+.story-stage:has(> .choices:not([hidden])) .advance {
+  pointer-events: none;
+  outline: none;
+}
+.env-choice:focus-visible { outline: none; }
+.env-choice .env-choice-label {
+  position: relative;
+  z-index: 1;
+  max-width: 88.888889%;
+  translate: .104167cqw 0;
+  overflow-wrap: anywhere;
+}
+.env-choice-art {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 4.583333cqw;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.env-choice-art::before, .env-choice-art::after, .env-choice-glow {
+  position: absolute;
+  inset: 0;
+  background: center / 100% 100% no-repeat;
+}
+.env-choice-art::before, .env-choice-art::after { content: ''; }
+.env-choice-art::before {
+  background-image: var(--vn-page-envselect-off-png, none);
+  transition: opacity 50ms linear;
+}
+.env-choice-art::after {
+  opacity: 0;
+  background-image: var(--vn-page-envselect-focus-png, none);
+  transition: opacity 33.333ms linear 50ms;
+}
+.env-choice-glow {
+  z-index: 1;
+  inset: -14.772727% -1.003086%;
+  opacity: 0;
+  background-image: var(--vn-page-envselect-glow-png, none);
+}
+.env-choice:not(:disabled):is(
+  :where(:root:not([data-source-input="keyboard"], [data-source-input="gamepad"])) :hover,
+  :where(:root:not([data-source-input="pointer"])) :focus,
+  [data-committed]
+) .env-choice-art::before {
+  opacity: 0;
+  transition-duration: 33.333ms;
+  transition-delay: 50ms;
+}
+.env-choice:not(:disabled):is(
+  :where(:root:not([data-source-input="keyboard"], [data-source-input="gamepad"])) :hover,
+  :where(:root:not([data-source-input="pointer"])) :focus,
+  [data-committed]
+) .env-choice-art::after {
+  opacity: 1;
+  transition-duration: 50ms;
+  transition-delay: 0ms;
+}
+.env-choice:not(:disabled, [data-committed]):is(
+  :where(:root:not([data-source-input="keyboard"], [data-source-input="gamepad"])) :hover,
+  :where(:root:not([data-source-input="pointer"])) :focus
+) .env-choice-glow {
+  animation: env-choice-focus 1333.333ms linear infinite;
+}
+.env-choice[data-committed] .env-choice-glow {
+  animation: env-choice-press 750ms linear both;
+}
+.choices[data-choice-state="show"] .env-choice { animation: env-choice-show 150ms linear both; }
+.choices[data-choice-state="hide"] .env-choice { animation: env-choice-hide 233.333ms linear both; }
+
+@keyframes env-choice-show {
+  from { opacity: 0; scale: 1 .8; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes env-choice-focus {
+  0%, 87.5%, 100% { opacity: 0; }
+  37.5%, 50% { opacity: .5019608; }
+}
+@keyframes env-choice-press {
+  0%, 22.222222% { opacity: 1; }
+  95.555556%, 100% { opacity: 0; }
+}
+@keyframes env-choice-hide {
+  0%, 35.714286% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (max-width: 599px) and (pointer: coarse) {
+  .story-stage > .choices > .env-choice { min-height: 44px; font-size: max(13px, 3.125cqw); }
+}
+@media (prefers-reduced-motion: reduce) { .env-choice .env-choice-glow { animation: none; } }
+:root[data-reduced-motion=true] .env-choice .env-choice-glow { animation: none; }
+.native-title-submenu .dialog-actions { margin: 0; }
+.native-tips :is(nav,article,.native-tips-number,.native-tips-category) { position: absolute; margin: 0; }
+.native-tips nav { display: flex; flex-direction: column; gap: 0; overflow-y: auto; }
+.native-tips nav button {
+  background: transparent;
+  color: #eeeef4;
+  padding: 0 5%;
+  height: 2.135cqw;
+  min-height: 0;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: max(8px, 1.27cqw);
+  text-align: left;
+}
+.native-tips nav button:is([aria-pressed=true],:hover,:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) {
+  background: var(--vn-page-tips-0-0063-png, none) center / 100% 100% no-repeat;
+  color: #ffdb91;
+}
+.native-tips article { display: flex; flex-direction: column; color: white; font-size: max(9px, 1.45cqw); }
+.native-tips article h3 { margin: 0 0 14%; font-size: max(10px, 2.05cqw); }
+.native-tips article p { margin: 0; line-height: 1.8; }
+.native-tips-number,.native-tips-category { text-align: center; font-size: max(8px, 1.5cqw); }
+.native-tips-number { color: #12100a; font-weight: 700; display:grid; place-items:center; }
+.native-tips-category { color: #ffb248; }
+
+.native-title-submenu[open] :is(.native-page-artwork, .native-image-button) {
+  animation: native-submenu-wipe 233ms both;
+}
+@keyframes native-submenu-wipe {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+.native-confirm[open] .native-page-artwork img:first-child {
+  animation: native-confirm-appear 483ms linear both;
+}
+.native-confirm[open] .native-page-artwork img:nth-child(2) {
+  animation: native-confirm-frame 483ms both;
+}
+.native-confirm[open] .native-image-button { animation: native-confirm-controls 483ms steps(1,end) both; }
+@keyframes native-confirm-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes native-confirm-frame {
+  from { clip-path: inset(0 50%); }
+  to { clip-path: inset(0); }
+}
+@keyframes native-confirm-controls { from { opacity: 0; } to { opacity: 1; } }

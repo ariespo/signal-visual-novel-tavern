@@ -1,0 +1,256 @@
+import { createNativeFaceCatalog } from './portrait-performance.mjs';
+import { assetUrl } from './asset-url.mjs';
+
+const playable = /\.(?:png|webp|avif|gif|jpe?g|webm|mp4)$/i;
+const movie = /\.(?:webm|mp4)$/i;
+const safePart = /^[\p{L}\p{M}\p{N}_ .()-]+$/u;
+
+function importedUrl(group, file) {
+  if (typeof file !== 'string' || !playable.test(file)) return '';
+  const parts = file.split('/');
+  if (parts.some((part) => !safePart.test(part) || part === '.' || part === '..')) return '';
+  return assetUrl('/assets/imported/' + group + '/' + parts.map(encodeURIComponent).join('/'));
+}
+
+function normalizedAction(entry) {
+  const src = importedUrl('characters', entry?.src);
+  if (!src || !entry.id) return null;
+  return {
+    id: entry.id, label: entry.label ?? entry.id, src, video: movie.test(src),
+    durationMs: Number.isFinite(entry.durationMs) && entry.durationMs > 0 ? entry.durationMs : null,
+    loop: Boolean(entry.loop), staticState: entry.durationMs === 0 && !movie.test(src),
+    armVisibility: entry.armVisibility,
+    nativeCrop: entry.src === 'kurisu/c-lab-coat/nod.webp',
+  };
+}
+
+function localVariant(id, label, still, actions = []) {
+  return { id, label, still, actions: new Map(actions.map((action) => [action.id, action])) };
+}
+
+function normalizeTimeline(source, resolveAsset) {
+  if (!source || !Array.isArray(source.layers) || !Array.isArray(source.curves) ||
+      !(source.width > 0 && source.width <= 4096 && source.height > 0 && source.height <= 4096) ||
+      !(source.fps > 0 && source.duration > 0)) return null;
+  const sprites = {};
+  for (const [id, data] of Object.entries(source.sprites ?? {})) {
+    const src = resolveAsset(data.file);
+    if (!src || !Array.isArray(data.origin) || data.origin.length !== 2) return null;
+    sprites[id] = { src, origin: data.origin };
+  }
+  return Object.keys(sprites).length ? { ...source, sprites } : null;
+}
+
+function performanceKey(character, variant, expression, action) {
+  return JSON.stringify([character, variant, expression, action]);
+}
+
+const performanceFile = /^performance-[a-z0-9-]+\.webp$/;
+const importedPerformance = /^\/assets\/imported\/characters\/performances\/performance-[a-z0-9-]+\.webp$/;
+const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 4096;
+
+function normalizePerformance(entry, assetUrl) {
+  if (!entry) return null;
+  const { character, variant, expression, action, width, height, durationMs, frames, loopStartFrame, loopEndFrame } = entry;
+  if (![character, variant, expression, action].every(value => typeof value === 'string') ||
+      !character || !variant || !Number.isInteger(durationMs) || (action ? durationMs <= 0 : durationMs !== 0) ||
+      !dimension(width) || !dimension(height) || !Array.isArray(frames) || !frames.length ||
+      (!action && frames.length !== 1)) return null;
+  const looping = loopStartFrame != null || loopEndFrame != null;
+  if (looping && (!action || !Number.isInteger(loopStartFrame) || !Number.isInteger(loopEndFrame) ||
+      loopStartFrame < 0 || loopStartFrame >= loopEndFrame || loopEndFrame > frames.length)) return null;
+  const pages = entry.pages ?? [{ src: entry.src, atlasWidth: entry.atlasWidth ?? 4096, atlasHeight: entry.atlasHeight ?? 4096 }];
+  if (!Array.isArray(pages) || !pages.length || pages.some(page => !page || !assetUrl(page.src) ||
+      !dimension(page.atlasWidth) || !dimension(page.atlasHeight))) return null;
+  const validTile = (tile, { atlasWidth, atlasHeight }) => {
+    if (!Array.isArray(tile) || tile.length !== 6 || !tile.every(value => Number.isInteger(value) && value >= 0)) return false;
+    const [sx, sy, w, h, dx, dy] = tile;
+    return w > 0 && h > 0 && sx + w <= atlasWidth && sy + h <= atlasHeight && dx + w <= width && dy + h <= height;
+  };
+  if (!frames.every(frame => {
+    const page = frame && Number.isInteger(frame.page ?? 0) && pages[frame.page ?? 0];
+    return page && validTile(frame.body, page) && Array.isArray(frame.mouth) && frame.mouth.length === 3 &&
+      frame.mouth[0] === null && frame.mouth.every(tile => tile === null || validTile(tile, page));
+  })) return null;
+  return {
+    src: assetUrl(pages[0].src), pages: pages.map(page => ({ src: assetUrl(page.src) })),
+    width, height, durationMs, frames, loopStartFrame, loopEndFrame,
+  };
+}
+
+export function createStageCatalog({ local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance } = {}) {
+  const getLocal = (name) => local.includes(name) ? assetUrl('/assets/local/' + name) : '';
+  const detailPortrait = (character, variant, state) => getLocal(`close-${character}-${variant}-${state}.webp`);
+  const recorded = new Map();
+  for (const entry of performances) {
+    const performance = normalizePerformance(entry, src => performanceFile.test(src) ? getLocal(src) : '');
+    if (performance) recorded.set(performanceKey(entry.character, entry.variant, entry.expression, entry.action), performance);
+  }
+  const findPerformance = (character, variant, expression = '', action = '') =>
+    recorded.get(performanceKey(character, variant, expression, action)) ?? null;
+  const groups = new Map();
+  const requests = new Map();
+  function canLoadPerformance(character, variant, expression, action) {
+    const model = groups.get(character)?.variants.get(variant);
+    return Boolean(loadPerformance && model?.installed && (!expression || model.actions.get(expression)?.staticState) &&
+      (!action || (model.actions.has(action) && !model.actions.get(action).staticState)));
+  }
+  function requestPerformance(character, variant, expression = '', action = '') {
+    const key = performanceKey(character, variant, expression, action);
+    if (!canLoadPerformance(character, variant, expression, action) || recorded.has(key)) return null;
+    if (requests.has(key)) return requests.get(key);
+    const pending = Promise.resolve().then(() => loadPerformance(character, variant, expression, action)).then(entry => {
+      if (!entry || performanceKey(entry.character, entry.variant, entry.expression, entry.action) !== key) return null;
+      const performance = normalizePerformance(entry, src => importedPerformance.test(src) ? assetUrl(src) : '');
+      if (performance) recorded.set(key, performance);
+      return performance;
+    }).then(performance => {
+      requests.set(key, null);
+      return performance;
+    }, () => {
+      requests.delete(key);
+      return undefined;
+    });
+    requests.set(key, pending);
+    return pending;
+  }
+  const addGroup = (id, label) => {
+    if (!groups.has(id)) groups.set(id, { id, label, variants: new Map() });
+    return groups.get(id);
+  };
+  const currentlyLocal = [
+    ['kurisu', '牧濑红莉栖', 'c-lab-coat', '白衣', 'character-kurisu.png', 'character-kurisu-nod.webp',
+      ['timeline-001', '表情_照れる', 'portrait-kurisu-coat-shy.webp']],
+    ['kurisu', '牧濑红莉栖', 'c', '常服', 'character-kurisu-c.webp', '',
+      ['timeline-002', '表情_笑', 'portrait-kurisu-casual-smile.webp']],
+    ['mayuri', '椎名真由理', 'b', '常服', 'character-mayuri.webp', 'character-mayuri-action.webp',
+      ['timeline-001', '表情_驚き', 'portrait-mayuri-surprise.webp']],
+  ];
+  for (const [id, label, variant, pose, still, anim, [expression, expressionLabel, portrait]] of currentlyLocal) {
+    if (!getLocal(still)) continue;
+    const src = getLocal(anim);
+    const actions = src
+      ? [{ id: 'nod', label: '点头', src, durationMs: id === 'kurisu' ? 1017 : 1200, video: false, loop: false }]
+      : [];
+    if (getLocal(portrait)) {
+      actions.push({ id: expression, label: expressionLabel, src: getLocal(portrait), staticState: true });
+    }
+    addGroup(id, label).variants.set(variant, localVariant(variant, pose, getLocal(still), actions));
+  }
+  for (const entry of characters) {
+    if (!entry?.id) continue;
+    for (const variant of entry.variants ?? []) {
+      const still = importedUrl('characters', variant.still);
+      if (!still || !variant.id || movie.test(still)) continue;
+      const group = addGroup(entry.id, entry.label ?? entry.id);
+      const prior = group.variants.get(variant.id);
+      const actions = new Map(prior?.actions);
+      for (const action of variant.actions ?? []) {
+        const ready = normalizedAction(action);
+        if (ready && (ready.id !== 'nod' || !prior?.actions.has('nod'))) actions.set(ready.id, ready);
+      }
+      group.variants.set(variant.id, {
+        id: variant.id, label: variant.label ?? variant.id, still, actions,
+        armVisibility: variant.armVisibility, installed: true,
+      });
+    }
+  }
+
+  const registeredEffects = new Map();
+  const registerEffect = (entry, resolveAsset) => {
+    const src = resolveAsset(entry?.src);
+    const poster = resolveAsset(entry?.poster);
+    const timeline = normalizeTimeline(entry?.timeline, resolveAsset);
+    if ((!src && !poster && !timeline) || !entry.id || !['cg', 'particle'].includes(entry.kind)) return;
+    registeredEffects.set(entry.id, {
+      id: entry.id, label: entry.label ?? entry.id, kind: entry.kind, src, poster, timeline,
+      video: movie.test(src), loop: Boolean(entry.loop),
+    });
+  };
+  for (const entry of bundledEffects) registerEffect(entry, getLocal);
+  for (const entry of effects) registerEffect(entry, (file) => importedUrl('effects', file));
+
+  const localEffects = [
+    ['event-photo', '事件 CG', 'cg', 'event-photo.png', '', false],
+    ['event-motion', '事件演出', 'cg', 'event-motion.webm', 'event-motion.png', false],
+  ];
+  for (const [id, label, kind, file, still, loop] of localEffects) {
+    const src = getLocal(file);
+    if (src && !registeredEffects.has(id)) registeredEffects.set(id, { id, label, kind, src, poster: getLocal(still), video: movie.test(src), loop });
+  }
+  return {
+    characters: groups, effects: registeredEffects, detailPortrait, findPerformance, requestPerformance,
+    awaitingPerformance: (...cue) => canLoadPerformance(...cue) && requests.get(performanceKey(...cue)) !== null,
+    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), nativeFace: createNativeFaceCatalog(local),
+  };
+}
+
+function inRange(value, fallback, min, max) {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
+  const actors = [];
+  const taken = new Set();
+  for (const [index, actor] of (directions.actors ?? []).entries()) {
+    if (!actor?.id || taken.has(actor.id)) continue;
+    const variants = catalog.characters.get(actor.character)?.variants;
+    const variant = variants?.get(actor.variant) ?? variants?.values().next().value;
+    if (!variant) continue;
+    const selected = variant.actions.get(actor.expression);
+    const action = variant.actions.get(actor.action);
+    const stillState = selected?.staticState ? selected : action?.staticState ? action : null;
+    const expression = stillState?.id ?? '';
+    const gesture = action && !action.staticState ? action : null;
+    const performanceStill = catalog.findPerformance(actor.character, variant.id, expression);
+    const performanceAction = motion && gesture ? catalog.findPerformance(actor.character, variant.id, expression, gesture.id) : null;
+    const highDetail = actor.highDetail || actor.halfBody;
+    const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
+    // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
+    const pending = !performanceAction && gesture && catalog.awaitingPerformance?.(actor.character, variant.id, expression, gesture.id);
+    let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
+    if (playing && highDetail) {
+      const detailAction = catalog.detailPortrait(actor.character, variant.id, playing.id);
+      if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
+    }
+    // The box spans 93% of the stage. Keep its top 37% inside the viewport at the default anchor.
+    const scale = inRange(actor.scale, 1, .1, actor.halfBody ? 2.86 : 2.5);
+    actors.push({
+      id: actor.id, character: actor.character, expression,
+      still: detailStill || stillState?.src || variant.still, variant: variant.id,
+      performanceStill, performanceAction, performanceActionId: gesture?.id, pendingPerformanceAction: Boolean(pending),
+      performanceKey: gesture && actor.actionCue != null ? `${actor.actionCue}:${gesture.id}` : undefined,
+      detailedStill: Boolean(detailStill),
+      x: inRange(actor.x, 50, -20, 120),
+      y: inRange(actor.y, 100, 0, 160),
+      scale,
+      anchorOffset: actor.halfBody ? scale * 63 : 0,
+      z: Math.round(inRange(actor.z, index, -49, 999)),
+      flip: Boolean(actor.flip),
+      face: stillState ? null : catalog.nativeFace(actor.character, variant.id),
+      blink: Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3,
+      actionCue: actor.actionCue,
+      stopAction: Boolean(actor.stopAction),
+      action: playing,
+    });
+    taken.add(actor.id);
+  }
+  const focus = taken.has(directions.focus) ? directions.focus : null;
+  for (const actor of actors) actor.focused = !focus || actor.id === focus;
+
+  const effects = [];
+  for (const cue of directions.effects ?? []) {
+    const entry = catalog.effects.get(cue?.id);
+    if (!entry) continue;
+    const src = motion ? entry.src || entry.poster
+      : entry.poster || (!entry.video && !/\.(?:gif|webp)$/i.test(entry.src) ? entry.src : '');
+    const timeline = motion ? entry.timeline ?? null : null;
+    if (!src && !timeline) continue;
+    effects.push({
+      ...entry, src, timeline, video: motion && !timeline && entry.video, playAudio: Boolean(cue.sound),
+      front: cue.layer !== 'behind', opacity: inRange(cue.opacity, 1, 0, 1),
+      blend: ['screen', 'lighten'].includes(cue.blend) ? cue.blend : 'normal',
+    });
+  }
+  return { actors, effects };
+}

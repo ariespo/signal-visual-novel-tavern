@@ -1,0 +1,137 @@
+<main>
+    <section id="title" class="screen title-screen" aria-labelledby="game-title">
+      <img id="title-art" class="full-image" alt="" hidden>
+      <button id="enable-sound" class="enable-sound" type="button" hidden>开启声音</button>
+      <div class="title-content">
+        <h1 id="game-title">回声调度室</h1>
+        <nav class="title-menu" aria-label="主菜单">
+          <button id="new-game" type="button" aria-label="开始故事">开始故事</button>
+          <button id="continue" type="button" aria-label="继续游戏" aria-haspopup="dialog" disabled>继续游戏</button>
+          <button id="title-extra" type="button" aria-label="鉴赏" aria-haspopup="dialog">鉴赏</button>
+          <button id="title-settings" type="button" aria-label="设置" aria-haspopup="dialog">设置</button>
+          <button id="title-help" type="button" aria-label="帮助" aria-haspopup="dialog">帮助</button>
+        </nav>
+      </div>
+    </section>
+
+    <section id="story" class="screen story-screen" aria-label="剧情" data-source-hud hidden>
+      <div class="story-stage">
+        <div id="stage" class="stage" aria-hidden="true">
+          <img id="background" class="full-image" alt="" hidden>
+          <div class="stage-effects"></div>
+        </div>
+        <p id="spoken-dialogue" class="visually-hidden" role="status" aria-atomic="true"></p>
+        <div id="choices" class="choices" aria-label="剧情选项" hidden></div>
+        <div class="story-interface">
+          <div class="dialogue">
+            <img id="hud" class="hud-image" alt="" hidden>
+            <button id="advance" class="advance" type="button" aria-label="继续对话">
+              <span id="speaker" class="speaker" hidden></span>
+              <span id="line" class="line"></span>
+              <span id="advance-marker" class="advance-marker" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+        <nav class="story-hud-controls" aria-label="剧情控制">
+          <button id="system" type="button" aria-haspopup="dialog" aria-expanded="false">系统</button>
+          <button id="auto" type="button" aria-pressed="false">自动</button>
+          <button id="skip" type="button" aria-pressed="false">快进</button>
+          <button id="phone" type="button" aria-haspopup="dialog" aria-expanded="false">电话</button>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="continue-dialog" aria-labelledby="continue-heading">
+    <div class="dialog-heading"><h2 id="continue-heading">继续游戏</h2><form method="dialog"><button type="submit" aria-label="关闭继续游戏">×</button></form></div>
+    <div class="dialog-actions">
+      <button id="continue-load" type="button" disabled>读取存档</button>
+      <button id="continue-quick" type="button" disabled>快速读档</button>
+    </div>
+  </dialog>
+
+  <dialog id="system-dialog" aria-labelledby="system-heading">
+    <div class="dialog-heading"><h2 id="system-heading">系统</h2><form method="dialog"><button type="submit" aria-label="关闭系统菜单">×</button></form></div>
+    <div class="dialog-actions">
+      <button id="save" type="button">存档</button>
+      <button id="load" type="button" disabled>读档</button>
+      <button id="quick-save" type="button">快速存档</button>
+      <button id="quick-load" type="button" disabled>快速读档</button>
+      <button id="history" type="button" aria-haspopup="dialog">历史</button>
+      <button id="story-settings" type="button" aria-haspopup="dialog">设置</button>
+      <button id="story-fullscreen" type="button">切换全屏</button>
+      <button id="story-help" type="button" aria-haspopup="dialog">帮助</button>
+      <button id="back-title" type="button">返回标题</button>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" aria-labelledby="history-heading">
+    <div class="dialog-heading"><h2 id="history-heading">对话历史</h2><form method="dialog"><button type="submit" aria-label="关闭对话历史">×</button></form></div>
+    <ol id="history-list" class="history-list"></ol>
+  </dialog>
+
+  <dialog id="phone-dialog" aria-labelledby="phone-heading">
+    <div class="dialog-heading"><h2 id="phone-heading">频道记录</h2><form method="dialog"><button type="submit" aria-label="关闭频道记录">×</button></form></div>
+    <p id="phone-empty">尚无通话记录。</p>
+    <ol id="phone-list" class="history-list"></ol>
+  </dialog>
+
+  <dialog id="save-dialog" aria-labelledby="save-heading">
+    <div class="dialog-heading"><h2 id="save-heading">存档</h2><form method="dialog"><button type="submit" aria-label="关闭存档">×</button></form></div>
+  </dialog>
+  <dialog id="load-dialog" aria-labelledby="load-heading">
+    <div class="dialog-heading"><h2 id="load-heading">读档</h2><form method="dialog"><button type="submit" aria-label="关闭读档">×</button></form></div>
+  </dialog>
+  <dialog id="quick-dialog" aria-labelledby="quick-heading">
+    <div class="dialog-heading"><h2 id="quick-heading">快速读档</h2><form method="dialog"><button type="submit" aria-label="关闭快速读档">×</button></form></div>
+  </dialog>
+  <dialog id="extra-menu-dialog" aria-labelledby="extra-menu-heading">
+    <div class="dialog-heading"><h2 id="extra-menu-heading">鉴赏菜单</h2><form method="dialog"><button type="submit" aria-label="关闭鉴赏菜单">×</button></form></div>
+    <div class="dialog-actions">
+      <button id="extra-observer" type="button" aria-haspopup="dialog">观测者</button>
+      <button id="extra-clearlist" type="button" aria-haspopup="dialog">通关记录</button>
+      <button id="extra-library" type="button" aria-haspopup="dialog">鉴赏</button>
+      <button id="extra-tips" type="button" aria-haspopup="dialog">提示</button>
+    </div>
+  </dialog>
+  <dialog id="observer-dialog" aria-labelledby="observer-heading">
+    <div class="dialog-heading"><h2 id="observer-heading">观测者</h2><form method="dialog"><button type="submit" aria-label="关闭观测者">×</button></form></div>
+  </dialog>
+  <dialog id="clearlist-dialog" aria-labelledby="clearlist-heading">
+    <div class="dialog-heading"><h2 id="clearlist-heading">通关记录</h2><form method="dialog"><button type="submit" aria-label="关闭通关记录">×</button></form></div>
+  </dialog>
+  <dialog id="tips-dialog" aria-labelledby="tips-heading">
+    <div class="dialog-heading"><h2 id="tips-heading">提示</h2><form method="dialog"><button type="submit" aria-label="关闭提示">×</button></form></div>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-heading" aria-describedby="confirm-text">
+    <div class="dialog-heading"><h2 id="confirm-heading">确认操作</h2></div>
+    <p id="confirm-text" class="native-confirm-text"></p>
+    <button id="confirm-yes" type="button">是</button>
+    <button id="confirm-no" type="button" autofocus>否</button>
+  </dialog>
+  <dialog id="extra-dialog" aria-labelledby="extra-heading">
+    <div class="dialog-heading"><h2 id="extra-heading">场景鉴赏</h2><form method="dialog"><button type="submit" aria-label="关闭场景鉴赏">×</button></form></div>
+    <div id="gallery" class="gallery"></div>
+  </dialog>
+  <dialog id="catalog-dialog" data-cover-stage aria-labelledby="catalog-heading">
+    <div class="dialog-heading"><h2 id="catalog-heading">素材浏览</h2><form method="dialog"><button type="submit" aria-label="关闭素材浏览">×</button></form></div>
+    <div id="asset-library"></div>
+  </dialog>
+
+  <dialog id="help-dialog" data-cover-stage aria-labelledby="help-heading">
+    <div class="dialog-heading"><h2 id="help-heading">操作</h2><form method="dialog"><button type="submit" aria-label="关闭帮助">×</button></form></div>
+    <ul>
+      <li>在标题菜单用左右方向键切换选项。</li>
+      <li>用鼠标、Enter 或空格推进剧情。</li>
+      <li>在剧情界面通过系统菜单存档、读档和查看历史。</li>
+    </ul>
+  </dialog>
+
+  <dialog id="settings-dialog" data-cover-stage aria-labelledby="settings-heading">
+    <div class="dialog-heading"><h2 id="settings-heading">设置</h2><form method="dialog"><button type="submit" aria-label="关闭设置">×</button></form></div>
+    <label class="setting">音乐音量 <input id="music-volume" type="range" min="0" max="100" value="55"></label>
+    <label class="setting">音效音量 <input id="effect-volume" type="range" min="0" max="100" value="65"></label>
+    <label class="setting">文字速度 <select id="text-speed"><option value="42">慢</option><option value="25" selected>正常</option><option value="12">快</option><option value="0">即时</option></select></label>
+    <label class="setting">减少动效 <input id="reduced-motion" type="checkbox"></label>
+  </dialog>
+  <p id="notice" class="notice" role="status" hidden></p>

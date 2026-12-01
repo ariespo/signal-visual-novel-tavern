@@ -1,0 +1,178 @@
+.title-screen:has(#title-art:not([hidden]))::after {
+  background: none;
+}
+
+.title-screen #enable-sound { z-index: 3; }
+
+/* The authoring stage is centered and fitted into the viewport. */
+@media (min-width: 600px) {
+  .title-screen > .full-image { object-fit: contain; }
+
+  .title-screen .title-content {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    width: min(100%, calc(100svh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    padding: 0;
+    container-type: inline-size;
+    pointer-events: none;
+  }
+
+  .title-content #game-title {
+    position: absolute;
+    left: 69.557292%;
+    top: 42.685185%;
+    translate: -50% -50%;
+    margin: 0;
+    max-width: 45%;
+    font-size: clamp(1.25rem, 4.8cqw, 6rem);
+    text-align: center;
+    text-shadow: 0 1px .45em #0c1319bd;
+  }
+
+  .title-content .title-menu {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    display: block;
+  }
+
+  .title-menu #new-game { --x: 18.125%; --w: 14.583333cqw; }
+  .title-menu #continue { --x: 37.708333%; --w: 14.583333cqw; }
+  .title-menu #title-extra { --x: 54.791667%; --w: 9.583333cqw; }
+  .title-menu #title-settings { --x: 69.375%; --w: 10.416667cqw; }
+  .title-menu #title-help { --x: 83.125%; --w: 7.916667cqw; }
+
+  .title-content .title-menu button {
+    position: absolute;
+    left: var(--x);
+    top: 74.074074%;
+    translate: -50% -50%;
+    justify-content: center;
+    width: max(44px, var(--w));
+    min-height: max(44px, 3.5cqw);
+    padding: 0;
+    border-color: transparent;
+    text-align: center;
+    font-size: clamp(.75rem, 1.5cqw, 1.4rem);
+    pointer-events: auto;
+  }
+
+}
+
+@media (max-width: 599px) {
+  .title-screen .title-content { padding: 1.25rem 6vw max(1.25rem, env(safe-area-inset-bottom)); }
+  .title-screen:has(#title-art:not([hidden]))::after {
+    background: linear-gradient(transparent 16%, #0c1319de);
+  }
+  .title-content .title-menu button { min-height: 44px; }
+}
+
+.title-screen[data-source-poster] { background: #050708; }
+
+@media (min-width: 600px) {
+  .title-screen[data-source-poster] #game-title {
+    left: 2.2%;
+    top: 3.2%;
+    translate: none;
+    font-size: clamp(.8rem, 1.38cqw, 1.45rem);
+    text-align: left;
+    letter-spacing: .08em;
+    text-shadow: 0 1px .3em #050708, 0 0 .8em #050708;
+  }
+  .title-content .title-menu {
+    animation: source-menu-show 167ms steps(1, end) both;
+  }
+}
+
+@keyframes source-menu-show {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
+@media (max-width: 599px) {
+  .title-screen[data-source-poster] > .full-image {
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    object-position: center top;
+  }
+  .title-screen[data-source-poster] .title-content {
+    padding-top: 1.25rem;
+    margin-top: min(50vw, 16rem);
+  }
+}
+.title-menu button.source-wipe-button { background: transparent; }
+.source-wipe-button:focus-visible { outline: none; }
+.source-button-skin {
+  display: block;
+  position: relative;
+  height: clamp(1rem, 3.1vh, 1.5rem);
+  pointer-events: none;
+}
+.native-image-button > .source-button-skin { height: 100%; }
+.source-button-skin > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.source-button-skin .source-button-press { visibility: hidden; }
+.source-wipe-button[data-source-motion="press"] .source-button-press { visibility: visible; }
+.source-button-wipe {
+  display: block;
+  position: absolute;
+  background-size: 1500% 200%;
+  background-repeat: no-repeat;
+  background-position: 0% 0%;
+}
+.source-wipe-button[data-source-motion="over"] .source-button-wipe {
+  animation: source-wipe-over var(--wipe-in-time) steps(var(--wipe-frames-in), end) both;
+}
+.source-wipe-button[data-source-motion="out"] .source-button-wipe {
+  animation: source-wipe-out var(--wipe-out-time) steps(var(--wipe-frames-out), end) both;
+}
+.source-wipe-button[data-source-motion="press"] .source-button-wipe {
+  background-position: var(--wipe-enter-end) 0%;
+}
+.source-wipe-button:disabled .source-button-wipe,
+.source-wipe-button:disabled .source-button-press { visibility: hidden; }
+.source-wipe-button:disabled .source-button-normal { filter: brightness(.15686275); }
+@keyframes source-wipe-over {
+  from { background-position: 0% 0%; }
+  to { background-position: var(--wipe-enter-end) 0%; }
+}
+@keyframes source-wipe-out {
+  from { background-position: 0% 100%; }
+  to { background-position: 100% 100%; }
+}
+.native-confirm .source-wipe-button .source-confirm-label {
+  inset: 0;
+  margin: auto;
+  width: 29%;
+  height: 72%;
+  object-fit: contain;
+}
+.native-confirm .source-wipe-button[data-source-motion="over"] .source-button-wipe {
+  animation: source-wipe-over var(--wipe-in-time) steps(var(--wipe-frames-in), end) both,
+    source-confirm-pulse 1000ms linear 166.667ms infinite;
+}
+@keyframes source-confirm-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .18823529; }
+}
+@media (min-width: 600px) {
+  .title-content .title-menu .source-button-skin { height: 2.5cqw; }
+}
+[data-reduced-motion="true"] .source-wipe-button[data-source-motion="over"] .source-button-wipe {
+  animation: none !important;
+  background-position: var(--wipe-enter-end) 0%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-wipe-button[data-source-motion="over"] .source-button-wipe {
+    animation: none !important;
+    background-position: var(--wipe-enter-end) 0%;
+  }
+}

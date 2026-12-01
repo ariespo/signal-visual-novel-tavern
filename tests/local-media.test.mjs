@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, request } from 'node:http';
+import { after, before, test } from 'node:test';
+import { createMediaBridge } from '../tools/local-media.mjs';
+
+const tavernOrigin = 'http://localhost:8000';
+const portraitQuery = 'character=actor&variant=uniform&expression=selector-010-01&action=nod';
+const upstreamRequests = [];
+let upstream;
+let bridge;
+
+async function start(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+}
+
+function httpRequest(path, { method = 'GET', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({
+      hostname: '127.0.0.1', port: bridge.address().port, path, method, headers,
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolve({
+        status: response.statusCode,
+        headers: response.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }));
+    });
+    outgoing.on('error', reject);
+    outgoing.end();
+  });
+}
+
+before(async () => {
+  upstream = createServer((incoming, response) => {
+    upstreamRequests.push({ url: incoming.url, method: incoming.method, headers: incoming.headers });
+    if (incoming.url.startsWith('/assets/local/')) {
+      const partial = incoming.headers.range === 'bytes=1-2';
+      response.writeHead(partial ? 206 : 200, {
+        'Accept-Ranges': 'bytes',
+        'Content-Type': 'audio/ogg',
+        'Content-Length': partial ? 2 : 4,
+        ...(partial ? { 'Content-Range': 'bytes 1-2/4' } : {}),
+      });
+      response.end(partial ? 'gg' : 'OggS');
+      return;
+    }
+    if (incoming.url.endsWith('.webp')) {
+      response.writeHead(200, { 'Content-Type': 'image/webp' });
+      response.end('fixture');
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'private=1' });
+    response.end('{"available":true}');
+  });
+  await start(upstream);
+  bridge = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port });
+  await start(bridge);
+});
+
+after(async () => {
+  await Promise.all([bridge, upstream].filter(Boolean).map(server =>
+    new Promise(resolve => server.close(resolve))));
+});
+
+test('bridges catalog GET and HEAD requests for the configured origin', async () => {
+  const headers = { Origin: tavernOrigin, Cookie: 'session=secret', Authorization: 'secret' };
+  const result = await httpRequest('/assets.json', { headers });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers['access-control-allow-origin'], tavernOrigin);
+  assert.equal(result.headers.vary, 'Origin');
+  assert.equal(result.headers['set-cookie'], undefined);
+  assert.equal(result.body, '{"available":true}');
+  assert.equal(upstreamRequests.at(-1).headers.cookie, undefined);
+  assert.equal(upstreamRequests.at(-1).headers.authorization, undefined);
+
+  const desktop = await httpRequest('/assets.json', { headers: { Origin: 'http://tauri.localhost' } });
+  assert.equal(desktop.status, 200);
+  assert.equal(desktop.headers['access-control-allow-origin'], 'http://tauri.localhost');
+
+  const head = await httpRequest('/portrait-performance?' + portraitQuery, { headers, method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+  assert.equal(upstreamRequests.at(-1).method, 'HEAD');
+  assert.equal(upstreamRequests.at(-1).url, '/portrait-performance?' + portraitQuery);
+});
+
+test('preserves byte ranges and accepts CORS preflight for Range', async () => {
+  const path = '/assets/local/scene-music.ogg';
+  const preflight = await httpRequest(path, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: tavernOrigin,
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'Range',
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['access-control-allow-headers'], 'Range');
+  assert.equal(preflight.headers['access-control-allow-origin'], tavernOrigin);
+
+  const bytes = await httpRequest(path, { headers: { Origin: tavernOrigin, Range: 'bytes=1-2' } });
+  assert.equal(bytes.status, 206);
+  assert.equal(bytes.headers['content-range'], 'bytes 1-2/4');
+  assert.equal(bytes.headers['accept-ranges'], 'bytes');
+  assert.equal(bytes.headers['access-control-expose-headers'], 'Accept-Ranges, Content-Range');
+  assert.equal(bytes.body, 'gg');
+});
+
+test('allows static browser media with an approved Referer when Origin is absent', async () => {
+  const browser = { 'Sec-Fetch-Site': 'same-site', Referer: tavernOrigin + '/scripts/extensions/sample/style.css' };
+  const result = await httpRequest('/assets/imported/characters/%E8%A7%92%E8%89%B2/actor.webp', { headers: browser });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers['access-control-allow-origin'], undefined);
+  assert.equal(upstreamRequests.at(-1).url, '/assets/imported/characters/%E8%A7%92%E8%89%B2/actor.webp');
+
+  const beforePortrait = upstreamRequests.length;
+  assert.equal((await httpRequest('/portrait-performance?' + portraitQuery, { headers: browser })).status, 403);
+  assert.equal(upstreamRequests.length, beforePortrait);
+});
+
+test('rejects unapproved origins, non-media paths, and invalid portrait queries at the bridge', async () => {
+  const beforeRequests = upstreamRequests.length;
+  const origin = { Origin: tavernOrigin };
+  const denied = [
+    ['/assets.json', { headers: { Origin: tavernOrigin + '.invalid' } }, 403],
+    ['/assets.json', { headers: { ...origin, Host: 'rebound.invalid' } }, 403],
+    ['/assets/local/scene-music.ogg', { headers: { 'Sec-Fetch-Site': 'same-site' } }, 403],
+    ['/assets.json', { headers: origin, method: 'POST' }, 405],
+    ['/assets.json', { headers: { ...origin, 'Transfer-Encoding': 'chunked' } }, 400],
+    ['/game/main.mjs', { headers: origin }, 404],
+    ['/assets/local/../local/scene-music.ogg', { headers: origin }, 404],
+    ['/assets/imported/characters/%2e%2e/private.webp', { headers: origin }, 404],
+    ['/assets/imported/characters/portrait-render-config.json', { headers: origin }, 404],
+    ['/assets/imported/characters/performances/other.webp', { headers: origin }, 404],
+    ['/assets.json?chat=example', { headers: origin }, 400],
+    ['/portrait-performance?character=actor&character=other&variant=uniform', { headers: origin }, 400],
+    ['/portrait-performance?character=actor&variant=uniform&action=invalid', { headers: origin }, 400],
+  ];
+  for (const [path, options, expectedStatus] of denied) {
+    assert.equal((await httpRequest(path, options)).status, expectedStatus, path);
+  }
+  assert.equal(upstreamRequests.length, beforeRequests);
+});
+
+test('requires exact origin overrides and a loopback upstream', () => {
+  const upstream = 'http://127.0.0.1:47841';
+  assert.throws(() => createMediaBridge({ upstream: 'http://example.com' }), /loopback/);
+  assert.throws(() => createMediaBridge({ upstream: 'http://127.0.0.1:47841/route' }), /loopback/);
+  assert.throws(() => createMediaBridge({ upstream, origins: '*' }), /origin/i);
+});

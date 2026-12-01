@@ -1,0 +1,247 @@
+dialog.native-story-dialog {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: clip;
+  background: transparent;
+}
+#system-dialog.native-story-dialog { background: transparent; }
+.native-story-dialog::backdrop { background: #060a10a8; }
+.native-story-surface {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+  isolation: isolate;
+}
+.native-story-sprite {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.native-story-visually-hidden,
+#system-dialog.native-story-dialog .dialog-heading,
+#history-dialog.native-story-dialog h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: clip;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.native-story-menu-form { display: contents; }
+.native-story-dialog button.native-story-action {
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.native-story-dialog .native-story-action:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.native-story-dialog .native-story-action:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus),
+.native-story-dialog .history-list:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus),
+.native-story-dialog .dialog-heading button:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 3px solid #e4f8ff;
+  outline-offset: 3px;
+}
+.native-story-active {
+  /* PSB menu over/out reveals the highlight across frames 0 through 14. */
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 233.333ms linear;
+}
+.native-story-action:not(:disabled):is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-story-active {
+  clip-path: inset(0);
+}
+.native-story-action:active:not(:disabled) .native-story-normal {
+  visibility: hidden;
+}
+.native-story-action:active:not(:disabled) .native-story-active {
+  clip-path: inset(0);
+  transition: none;
+}
+.native-story-action:disabled .native-story-active {
+  transition: none;
+}
+#history-dialog.native-story-dialog .dialog-heading {
+  position: absolute;
+  z-index: 1;
+  right: 108px;
+  top: 52px;
+}
+.native-story-dialog .history-list {
+  position: absolute;
+  overflow: auto;
+  list-style: none;
+  padding: 0 1.25em 0 0;
+  margin: 0;
+  scrollbar-color: #9c6d65 #210c0b66;
+}
+.native-story-dialog .history-list li { padding: .3em 0; }
+#history-dialog.native-story-dialog .history-list {
+  inset: 276px 120px 276px 513px;
+  font-size: 33px;
+  color: #fff2e4;
+}
+#history-dialog.native-story-dialog .history-list li {
+  position: relative;
+  padding-inline-start: 97px;
+}
+#history-dialog.native-story-dialog li:has(.native-story-history-replay) {
+  min-height: 70px;
+}
+.native-story-dialog button.native-story-history-replay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 70px;
+  height: 70px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: center / 100% no-repeat var(--vn-page-story-backlog-000-0024-png, none);
+}
+.native-story-history-replay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: center / 100% no-repeat var(--vn-page-story-backlog-000-0025-png, none);
+  transition: opacity 116.667ms linear;
+}
+.native-story-history-replay:not(:disabled):is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))::after {
+  opacity: 1;
+  transition-duration: 233.333ms;
+}
+.native-story-history-replay[data-playing]::after {
+  opacity: 1;
+  transition: none;
+}
+.native-story-history-replay:active:not(:disabled)::after {
+  animation: native-story-voice-press 166.667ms linear;
+}
+@keyframes native-story-voice-press {
+  0% { opacity: 1; animation-timing-function: step-end; }
+  20% { opacity: 0; animation-timing-function: step-end; }
+  40% { opacity: 1; }
+  90%, 100% { opacity: 0; }
+}
+#history-dialog.native-story-dialog .dialog-heading button {
+  font-size: 32px;
+  line-height: 1;
+}
+#phone-dialog.native-story-dialog .dialog-heading {
+  position: absolute;
+  inset: 150px 600px auto;
+  color: #331f1a;
+}
+#phone-dialog.native-story-dialog h2,
+#phone-dialog.native-story-dialog .dialog-heading button {
+  font-size: 32px;
+}
+#phone-dialog.native-story-dialog .history-list {
+  inset: 225px 602px auto;
+  height: 774px;
+  color: #271715;
+  font-size: 35px;
+  scrollbar-color: #736958 #e2dbca88;
+}
+#phone-dialog.native-story-dialog #phone-empty {
+  position: absolute;
+  top: 246px;
+  left: 602px;
+  margin: 0;
+  color: #271715;
+  font-size: 35px;
+}
+
+
+#history-dialog.native-story-dialog .history-list {
+  scrollbar-width: none;
+}
+.native-story-history-scroll {
+  appearance: none;
+  position: absolute;
+  left: 1844px;
+  top: 65px;
+  margin: 0;
+  width: 72px;
+  height: 950px;
+  writing-mode: vertical-lr;
+  direction: ltr;
+  background: transparent;
+  cursor: default;
+}
+.native-story-history-scroll:disabled,
+.native-story-history-scroll:disabled + .native-story-history-thumb {
+  visibility: hidden;
+}
+.native-story-history-scroll:has(+ .native-story-history-thumb[data-hover]) {
+  cursor: ns-resize;
+}
+.native-story-history-scroll:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline-offset: 0;
+}
+.native-story-history-scroll::-webkit-slider-thumb {
+  appearance: none;
+  width: 72px;
+  height: 72px;
+  border: 0;
+  background: transparent;
+}
+.native-story-history-scroll::-moz-range-thumb {
+  width: 72px;
+  height: 72px;
+  border: 0;
+  background: transparent;
+}
+.native-story-history-thumb {
+  position: absolute;
+  left: 1844px;
+  top: calc(65px + 878px * var(--history-position, 0));
+  width: 72px;
+  height: 72px;
+  background: center / contain no-repeat var(--vn-page-story-backlog-000-0016-png, none);
+  pointer-events: none;
+}
+.native-story-history-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: center / contain no-repeat var(--vn-page-story-backlog-000-0017-png, none);
+  transition: opacity 233.333ms linear;
+}
+.native-story-history-thumb[data-hover]::after,
+.native-story-history-scroll:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) + .native-story-history-thumb::after {
+  opacity: 1;
+}
+.native-story-history-thumb[data-press]::after {
+  transition: none;
+  animation: native-story-thumb-press 150ms linear;
+}
+@keyframes native-story-thumb-press {
+  0% { opacity: 1; animation-timing-function: step-end; }
+  22.2222% { opacity: 0; animation-timing-function: step-end; }
+  44.4444% { opacity: 1; }
+  88.8889%, 100% { opacity: 0; }
+}
+
+:root[data-reduced-motion="true"] :is(.native-story-history-thumb, .native-story-history-replay)::after {
+  transition-duration: .001s;
+  animation-duration: .001s;
+}

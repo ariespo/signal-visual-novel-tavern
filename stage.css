@@ -1,0 +1,67 @@
+.stage > .full-image { z-index: 0; }
+.stage-effects { display: contents; }
+.stage-actor {
+  position: absolute;
+  left: var(--actor-x);
+  top: var(--actor-y);
+  width: 78%;
+  height: 93%;
+  transform: translate(-50%, calc(-100% + var(--actor-anchor-offset, 0%))) scale(var(--actor-scale));
+  transform-origin: center bottom;
+  pointer-events: none;
+  transition: left 200ms ease-out, top 200ms ease-out, transform 200ms ease-out;
+}
+.stage-actor > img, .stage-actor > video, .stage-actor > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transform: scaleX(var(--actor-facing));
+}
+.stage-actor > .stage-actor-motion.uses-native-crop {
+  top: 2.1875%;
+  bottom: auto;
+  height: 94.791667%;
+}
+.stage-actor-motion, .has-motion > .stage-actor-still { visibility: hidden; }
+.has-motion > .stage-actor-motion { visibility: visible; }
+.stage-actor-composition, .has-composition > .stage-actor-still { visibility: hidden; }
+.has-composition > .stage-actor-composition { visibility: visible; }
+.stage-effect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.asset-library { padding-top: .7rem; }
+.asset-library summary { cursor: pointer; }
+.asset-library-controls { display: flex; flex-wrap: wrap; gap: .55rem; margin: .65rem 0; }
+.asset-library-controls label { display: grid; gap: .25rem; }
+.asset-library-controls select { max-width: min(16rem, 72vw); }
+.asset-library-preview {
+  width: 100%;
+  height: min(55svh, 26rem);
+  display: block;
+  object-fit: contain;
+  background: #091218;
+}
+.asset-library-preview.actor-preview { object-position: center bottom; }
+
+.tavern-vn-status {
+  position: absolute;
+  z-index: 2100;
+  top: .45rem;
+  left: .6rem;
+  margin: 0;
+  padding: .35rem .6rem;
+  max-width: calc(100% - 1.2rem);
+  color: #eef5f6;
+  background: rgb(12 20 26 / 82%);
+  border-radius: .3rem;
+  font: 500 .76rem/1.3 system-ui, sans-serif;
+  pointer-events: none;
+}

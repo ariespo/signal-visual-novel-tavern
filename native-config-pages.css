@@ -1,0 +1,293 @@
+dialog.native-config-page {
+  width: min(100%, var(--native-config-width-per-svh));
+  max-width: 100%;
+  max-height: 100svh;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.native-config-surface {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: var(--native-config-ratio);
+  container-type: inline-size;
+}
+
+.native-config-artwork {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.native-config-surface .native-config-positioned {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.native-config-artwork img {
+  display: block;
+  max-width: none;
+}
+
+.native-config-surface [hidden] {
+  display: none;
+}
+
+.native-config-surface h2,
+.native-config-accessible-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.native-config-surface .setting {
+  min-height: 0;
+  font-size: clamp(.8rem, 2.2cqw, 2.5rem);
+}
+
+.native-config-surface .setting input[type="range"] {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.native-config-surface .setting input[type="range"]::-webkit-slider-thumb {
+  width: 3.75cqw;
+  height: 3.75cqw;
+  appearance: none;
+  background: transparent;
+}
+
+.native-config-surface .setting input[type="range"]::-moz-range-thumb {
+  width: 3.75cqw;
+  height: 3.75cqw;
+  border: 0;
+  background: transparent;
+}
+
+.native-config-gauge-art {
+  position: absolute;
+  inset: 0;
+  --handle-x: calc(1.875cqw + (100% - 3.75cqw) * var(--gauge-progress, 0));
+  pointer-events: none;
+}
+
+.native-config-gauge-art::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - .573cqw) 1.875cqw;
+  background: var(--vn-page-config-0-0015-png, none) center / 100% 100% no-repeat;
+  clip-path: inset(0 calc((1 - var(--gauge-progress, 0)) * 100%) 0 0);
+}
+
+.native-config-gauge-art img {
+  position: absolute;
+  top: 50%;
+  left: var(--handle-x);
+  width: 3.75cqw;
+  height: 3.75cqw;
+  transform: translate(-50%, -50%);
+}
+
+.native-config-row-focus,
+.native-config-handle-over {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 233.33ms linear;
+}
+
+.native-config-row-focus {
+  z-index: -1;
+}
+
+.native-config-surface:has(#music-volume:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))) [data-gauge="music-volume"],
+.native-config-surface:has(#effect-volume:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))) [data-gauge="effect-volume"],
+.native-config-surface:has(.native-config-text-speed:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))) [data-gauge="text-speed"],
+.native-config-gauge:has(input:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))) .native-config-handle-over {
+  opacity: 1;
+}
+
+.native-config-gauge:has(input:active) .native-config-handle-over {
+  opacity: 1;
+  transition-duration: 150ms;
+}
+
+.native-config-gauge input[type="range"]:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 0;
+}
+
+.native-config-surface .dialog-heading button,
+.native-config-surface .native-config-page-selector,
+.native-config-fullscreen,
+.native-config-reset,
+.native-config-page-message {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  font-size: clamp(.65rem, 1.35cqw, 1.55rem);
+}
+
+.native-config-page-message {
+  margin: 0;
+  color: #f2f2e9;
+}
+
+.native-config-surface :is(.dialog-heading button, .native-config-page-selector, .native-config-fullscreen, .native-config-reset) {
+  border: 0;
+  color: transparent;
+  background: transparent;
+  border-radius: 0;
+}
+
+.native-config-surface button img {
+  pointer-events: none;
+}
+
+.native-config-surface button:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 0;
+}
+
+.native-config-surface .dialog-heading button {
+  width: 100%;
+  height: 100%;
+}
+
+.native-config-surface .dialog-heading button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: #fff;
+  border-radius: 999px;
+  mix-blend-mode: screen;
+  transition: opacity 83.33ms linear;
+}
+
+#help-dialog .native-config-surface .dialog-heading button::after {
+  background: var(--vn-page-help-0-0034-png, none) center / 100% 100% no-repeat;
+  border-radius: 0;
+}
+
+.native-config-surface .dialog-heading button:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus))::after {
+  opacity: .22;
+}
+
+.native-config-surface .dialog-heading button:active::after {
+  opacity: .65;
+}
+
+.native-config-category-over,
+.native-config-choice-selected,
+.native-config-choice-gear,
+.native-config-choice-arrow,
+.native-config-choice-flash,
+.native-config-reset-1,
+.native-config-reset-2 {
+  opacity: 0;
+}
+
+.native-config-category-base {
+  opacity: .72;
+}
+
+.native-config-page-selector:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus), [aria-pressed="true"]) .native-config-category-base {
+  opacity: 1;
+}
+
+.native-config-category-over {
+  transition: opacity 16.67ms linear, transform 16.67ms linear;
+}
+
+.native-config-page-selector:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-config-category-over {
+  opacity: 1;
+  transform: scale(1.1);
+  transition-duration: 66.67ms;
+}
+
+.native-config-page-selector:active .native-config-category-over {
+  transform: scale(1.2);
+}
+
+.native-config-fullscreen[aria-pressed="true"] .native-config-choice-normal {
+  opacity: 0;
+}
+
+.native-config-fullscreen[aria-pressed="true"] :is(.native-config-choice-selected, .native-config-choice-arrow) {
+  opacity: 1;
+}
+
+.native-config-choice-gear {
+  animation: native-config-gear-turn 7.5s linear infinite;
+}
+
+.native-config-choice-gear,
+.native-config-choice-arrow {
+  transition: opacity 83.33ms linear;
+}
+
+.native-config-fullscreen:not(:disabled):is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-config-choice-gear {
+  opacity: .5;
+}
+
+.native-config-fullscreen[aria-pressed="true"]:not(:disabled):is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-config-choice-gear,
+.native-config-fullscreen:not(:disabled):is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-config-choice-arrow,
+.native-config-fullscreen:active .native-config-choice-flash {
+  opacity: 1;
+}
+
+.native-config-reset-1 {
+  transition: opacity 233.33ms linear;
+}
+
+.native-config-reset:is(:hover, :is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)) .native-config-reset-1,
+.native-config-reset:active .native-config-reset-2 {
+  opacity: 1;
+}
+
+#help-dialog .native-config-page-selector:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 2px solid #e69145;
+  outline-offset: -2px;
+}
+
+@keyframes native-config-gear-turn {
+  to { transform: rotate(360deg); }
+}
+
+:root[data-reduced-motion="true"] .native-config-surface *,
+:root[data-reduced-motion="true"] .native-config-surface *::after {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.native-config-page .native-config-surface *,
+  dialog.native-config-page .native-config-surface *::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+#help-dialog.native-config-page ul {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  color: #f2f2e9;
+  font-size: clamp(.62rem, 1.4cqw, 1.5rem);
+}

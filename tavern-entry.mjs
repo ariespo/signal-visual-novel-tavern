@@ -1,0 +1,43 @@
+import { assetUrl, hasMediaBase, setMediaBase } from './game/asset-url.mjs';
+import { styleMedia, styleSheets } from './game/style-resources.mjs';
+
+const mount = document.querySelector('[data-signal-vn]');
+
+async function launch() {
+  setMediaBase(mount.dataset.vnMediaBase);
+  const css = styleSheets.map(file => new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL(file, import.meta.url).href;
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', () => reject(new Error('样式加载失败')), { once: true });
+    document.head.append(link);
+  }));
+  const shell = fetch(new URL('game/shell.html', import.meta.url)).then(response => {
+    if (!response.ok) throw new Error('界面加载失败');
+    return response.text();
+  });
+  if (hasMediaBase()) {
+    for (const name of styleMedia) {
+      document.documentElement.style.setProperty('--vn-' + name.replaceAll('.', '-'),
+        'url(' + JSON.stringify(assetUrl('/assets/local/' + name)) + ')');
+    }
+    const fontUrl = assetUrl('/assets/local/hud-source-font.otf');
+    document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(fontUrl) + ')'));
+  }
+  const [markup] = await Promise.all([shell, ...css]);
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  mount.replaceChildren(template.content);
+  await import('./game/main.mjs');
+}
+
+if (mount && !mount.dataset.vnStarted) {
+  mount.dataset.vnStarted = '1';
+  launch().catch(error => {
+    const status = document.createElement('p');
+    status.setAttribute('role', 'alert');
+    status.textContent = '回声调度室未能启动。' + error.message;
+    mount.replaceChildren(status);
+  });
+}
