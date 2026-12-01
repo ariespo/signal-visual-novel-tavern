@@ -15,7 +15,7 @@ import { mountNativeDiscoveryPages } from './native-discovery-pages.mjs';
 import { mountNativeTips } from './native-tips.mjs';
 import { createSaveSlots, writeSaveSlot } from './save-slots.mjs';
 import { compileFloorScript } from './floor-script.mjs';
-import { floorOptions } from './floor-resources.mjs';
+import { createFloorGallery, floorOptions } from './floor-resources.mjs';
 import { floorMusicNameCatalog } from './floor-music.mjs';
 import { floorSceneAssets } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
@@ -188,7 +188,6 @@ function sceneImage(scene) {
 }
 const tracks = new Map(floorMusicNameCatalog.map(({ id, asset }) => [id, media(asset, audioFormats)]));
 const titleSound = media('title-audio', audioFormats) || media('title-music', audioFormats);
-const titlePoster = media('title-poster', images);
 const music = new Audio();
 const storyMusic = createStoryMusic();
 const voicePlayer = new Audio();
@@ -352,9 +351,8 @@ reducedMotion.addEventListener('change', () => {
   }
 });
 
-setImage($('title-art'), titlePoster || media('title-art', images));
+setImage($('title-art'), new URL('../assets/title-worldline.webp', import.meta.url).href);
 setImage($('hud'), media('hud-dialogue', images));
-title.toggleAttribute('data-source-poster', Boolean(titlePoster));
 initTitleNavigation(document.querySelector('.title-menu'));
 for (const [id, role] of [
   ['new-game', 'title-start'], ['continue', 'title-load'], ['title-extra', 'title-extra'],
@@ -788,23 +786,24 @@ function visibleHistory() {
   return readHistory(progress, activeStory).slice(0, revealed ? undefined : -1);
 }
 
-for (const [role, caption] of [
+const floorGallery = inTavern ? createFloorGallery(tracks, sceneImage) : null;
+const galleryScenes = floorGallery?.scenes ?? [
   ['background-lab', '设备室'],
   ['background-rooftop', '天台（白天）'],
   ['event-photo', '事件 CG'],
   ['background-rooftop-evening', '天台（黄昏）'],
   ['background-rooftop-night', '天台（夜间）'],
-]) {
-  const source = media(role, images);
-  if (!source) continue;
+].map(([role, label]) => ({ label, src: media(role, images) }));
+for (const { label, src } of galleryScenes) {
+  if (!src) continue;
   const figure = document.createElement('figure');
   const image = new Image();
   image.alt = '';
   image.loading = 'lazy';
-  image.src = source;
-  const label = document.createElement('figcaption');
-  label.textContent = caption;
-  figure.append(image, label);
+  image.src = src;
+  const caption = document.createElement('figcaption');
+  caption.textContent = label;
+  figure.append(image, caption);
   $('gallery').append(figure);
 }
 
@@ -827,7 +826,8 @@ const archive = initNativeArchivePages({
       image: sceneImage(node.scene),
     };
   },
-  tracks: [
+  floorGallery: Boolean(floorGallery),
+  tracks: floorGallery?.tracks ?? [
     { label: '标题音乐', src: titleSound },
     { label: 'BGM02NL', src: media('title-music', audioFormats) },
     { label: '标题设置', src: media('title-settings-music', audioFormats) },
@@ -840,13 +840,13 @@ const archive = initNativeArchivePages({
     return music.volume;
   },
 });
-archive.catalogButton.addEventListener('click', () => openDialog($('catalog-dialog'), libraryDialog));
+archive.catalogButton?.addEventListener('click', () => openDialog($('catalog-dialog'), libraryDialog));
 
 useButton('new-game', startNewStory);
 useButton('continue', () => fullscreenTavern ? showTavernArchive() : openDialog($('continue-dialog')));
 useButton('continue-load', () => showArchive('load'));
 useButton('continue-quick', () => showArchive('quick'));
-useButton('title-extra', () => openDialog($('extra-menu-dialog')));
+useButton('title-extra', () => openDialog(floorGallery ? libraryDialog : $('extra-menu-dialog')));
 useButton('extra-library', () => openDialog(libraryDialog, $('extra-menu-dialog')));
 useButton('extra-observer', () => {
   discovery.refresh(seen);
@@ -1134,6 +1134,7 @@ if (inTavern) {
       gameVisible = event.detail?.visible !== false;
       if (!gameVisible) {
         stopHistoryReplay();
+        archive.stopPlayback();
         for (const sound of systemSounds.values()) sound.pause();
       }
       stageTextSpeech?.pause(!gameVisible || Boolean(currentDialog()));

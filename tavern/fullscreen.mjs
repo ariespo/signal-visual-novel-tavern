@@ -11,7 +11,8 @@ const CHAT_MASK = 'data-signal-vn-muted';
 const COMPOSER_MASK = 'data-signal-vn-composer-hidden';
 const disposeKey = Symbol.for('signal-vn.fullscreen.dispose');
 const mediaBase = 'http://127.0.0.1:47842/';
-const launcherTitle = '开启比翼恋理的世界线';
+const gameTitle = '命运石之门：非决定论的恋爱函数';
+const launcherTitle = '开启非决定论的恋爱函数世界线';
 const entry = new URL('../tavern-entry.mjs', import.meta.url).href;
 
 const css = `
@@ -100,6 +101,7 @@ const css = `
     font: 700 clamp(1.25rem, 3.7vw, 3.25rem)/1.25 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
     letter-spacing: .08em;
     text-shadow: 0 2px 7px #210c1b;
+    text-wrap: balance;
   }
   #${OPEN_ID}:hover, #${OPEN_ID}:focus-visible {
     border-color: #fff2f6;
@@ -141,7 +143,7 @@ const gameDocument = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>回声调度室</title>
+  <title>${gameTitle}</title>
   <script>
     (() => {
       const bridge = window.frameElement.signalVnReader;
@@ -161,7 +163,7 @@ const gameDocument = `<!doctype html>
 </head>
 <body>
   <div data-signal-vn data-vn-mode="fullscreen" data-vn-media-base="${escapeHtmlAttribute(mediaBase)}">
-    <p role="status">正在载入回声调度室…</p>
+    <p role="status">${launcherTitle}</p>
   </div>
   <script type="module" src="${escapeHtmlAttribute(entry)}"><\/script>
 </body>
@@ -238,7 +240,7 @@ function mountGame() {
 
   const panel = doc.createElement('section');
   panel.id = PANEL_ID;
-  panel.setAttribute('aria-label', '回声调度室');
+  panel.setAttribute('aria-label', gameTitle);
   panel.hidden = true;
   const controls = doc.createElement('div');
   controls.className = 'signal-vn-controls';
@@ -274,7 +276,7 @@ function mountGame() {
   revealLauncher.setAttribute('aria-controls', LAUNCHER_ID);
   revealLauncher.hidden = true;
   const frame = doc.createElement('iframe');
-  frame.title = '回声调度室';
+  frame.title = gameTitle;
   const style = doc.createElement('style');
   style.textContent = css;
 

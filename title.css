@@ -8,6 +8,57 @@
 
 .title-screen #enable-sound { z-index: 3; }
 
+.title-wordmark {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  color: #ffe6b6;
+}
+.title-wordmark #game-title {
+  margin: 0;
+  font-family: "Noto Serif SC", "Songti SC", SimSun, "Microsoft YaHei", serif;
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: normal;
+}
+.title-series,
+.title-subtitle { display: block; }
+.title-series {
+  font-size: clamp(2.6rem, 10vw, 4.2rem);
+  letter-spacing: .14em;
+  text-indent: .14em;
+  text-shadow: 0 .045em .025em #8f4a30, 0 .09em .14em #180e0b;
+}
+.title-subtitle {
+  margin-top: .34em;
+  color: #ffd4c2;
+  font-size: clamp(1.44rem, 6.45vw, 2.55rem);
+  letter-spacing: .065em;
+  text-indent: .065em;
+  text-shadow: 0 .055em #812f3e, 0 .105em .15em #210a0f;
+}
+.title-english {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  width: max-content;
+  max-width: 100%;
+  margin: .85em 0 0;
+  color: #f8d9ad;
+  font: 700 clamp(.67rem, 2.5vw, 1.13rem)/1.35 Georgia, "Times New Roman", serif;
+  letter-spacing: .115em;
+  text-transform: uppercase;
+  text-wrap: balance;
+  text-shadow: 0 1px .3em #120809;
+}
+.title-english::before, .title-english::after {
+  content: "";
+  flex: 0 0 clamp(.5rem, 4vw, 3.2rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e9ab82);
+}
+.title-english::after { scale: -1 1; }
+
 /* The authoring stage is centered and fitted into the viewport. */
 @media (min-width: 600px) {
   .title-screen > .full-image { object-fit: contain; }
@@ -24,23 +75,23 @@
     pointer-events: none;
   }
 
-  .title-content #game-title {
+  .title-wordmark {
     position: absolute;
-    left: 69.557292%;
-    top: 42.685185%;
+    left: 50%;
+    top: 43.4%;
     translate: -50% -50%;
-    margin: 0;
-    max-width: 45%;
-    font-size: clamp(1.25rem, 4.8cqw, 6rem);
-    text-align: center;
-    text-shadow: 0 1px .45em #0c1319bd;
+    width: 82%;
   }
+  .title-series { font-size: clamp(2rem, 6.05cqw, 7.75rem); }
+  .title-subtitle { font-size: clamp(1.35rem, 3.75cqw, 4.95rem); }
+  .title-english { font-size: clamp(.64rem, 1.45cqw, 1.95rem); }
 
   .title-content .title-menu {
     position: absolute;
     inset: 0;
     width: 100%;
     display: block;
+    animation: source-menu-show 167ms steps(1, end) both;
   }
 
   .title-menu #new-game { --x: 18.125%; --w: 14.583333cqw; }
@@ -67,28 +118,18 @@
 }
 
 @media (max-width: 599px) {
-  .title-screen .title-content { padding: 1.25rem 6vw max(1.25rem, env(safe-area-inset-bottom)); }
+  .title-screen .title-content {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: clamp(1.5rem, 9svh, 4.5rem);
+    min-height: 100svh;
+    padding: 1.7rem 6vw max(1.25rem, env(safe-area-inset-bottom));
+  }
   .title-screen:has(#title-art:not([hidden]))::after {
-    background: linear-gradient(transparent 16%, #0c1319de);
+    background: linear-gradient(transparent 5%, #120b0c32 50%, #130e1280);
   }
   .title-content .title-menu button { min-height: 44px; }
-}
-
-.title-screen[data-source-poster] { background: #050708; }
-
-@media (min-width: 600px) {
-  .title-screen[data-source-poster] #game-title {
-    left: 2.2%;
-    top: 3.2%;
-    translate: none;
-    font-size: clamp(.8rem, 1.38cqw, 1.45rem);
-    text-align: left;
-    letter-spacing: .08em;
-    text-shadow: 0 1px .3em #050708, 0 0 .8em #050708;
-  }
-  .title-content .title-menu {
-    animation: source-menu-show 167ms steps(1, end) both;
-  }
 }
 
 @keyframes source-menu-show {
@@ -96,18 +137,6 @@
   to { visibility: visible; }
 }
 
-@media (max-width: 599px) {
-  .title-screen[data-source-poster] > .full-image {
-    height: auto;
-    aspect-ratio: 16 / 9;
-    object-fit: contain;
-    object-position: center top;
-  }
-  .title-screen[data-source-poster] .title-content {
-    padding-top: 1.25rem;
-    margin-top: min(50vw, 16rem);
-  }
-}
 .title-menu button.source-wipe-button { background: transparent; }
 .source-wipe-button:focus-visible { outline: none; }
 .source-button-skin {

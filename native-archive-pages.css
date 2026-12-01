@@ -100,6 +100,47 @@
   gap: 0;
 }
 .native-library .gallery > * { margin: 0; }
+.native-library .floor-gallery {
+  left: 4.58%;
+  top: 16.02%;
+  width: 90.83%;
+  height: 78.89%;
+}
+.native-library .floor-gallery:not([hidden]) {
+  --floor-gallery-columns: 4;
+  grid-template-columns: repeat(var(--floor-gallery-columns), minmax(0, 1fr));
+  grid-template-rows: none;
+  grid-auto-rows: 32%;
+  gap: .55cqw;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #bd9354 #111318;
+  padding: .45cqw .65cqw;
+}
+.floor-gallery-empty {
+  grid-column: 1 / -1;
+  padding: 1cqw;
+  font-size: max(12px, 1.35cqw);
+}
+.native-library .floor-gallery-tab {
+  left: 4.58%;
+  top: 5.56%;
+  width: 13.02%;
+  height: 7.59%;
+  border: 1px solid #887c67;
+  background: #10151de8;
+  font-size: max(11px, 1.45cqw);
+}
+.native-library .floor-gallery-tab + .floor-gallery-tab { left: 18.91%; }
+.native-library .floor-gallery-tab[aria-pressed="true"] {
+  border-color: #d7af77;
+  background: #403327;
+  color: #fff2dd;
+}
+.native-library .floor-gallery-tab:is(:hover, :focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 2px solid #f0c98d;
+  outline-offset: 2px;
+}
 .native-library :is(.archive-scene, .native-film-tile, .archive-scene-empty) {
   position: relative;
   width: 100%;
@@ -282,6 +323,44 @@
   font-size: max(12px, 1.25cqw);
 }
 .archive-viewer-controls button { padding: 0 .4em; }
+@container (max-width: 520px) {
+  .native-library .floor-gallery-tab {
+    top: 4.6%;
+    width: 25%;
+    height: 30px;
+    font-size: 14px;
+  }
+  .native-library .floor-gallery-tab + .floor-gallery-tab { left: 32%; }
+  .native-library .floor-gallery {
+    top: 21%;
+    height: 75%;
+  }
+  .native-library .floor-gallery:not([hidden]) {
+    --floor-gallery-columns: 2;
+    grid-auto-rows: 62%;
+    gap: 6px;
+  }
+  .floor-gallery .archive-thumbnail-dim { filter: none; }
+  .floor-gallery .archive-scene-label {
+    padding: 2px 4px;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .native-floor-library .native-music-panel .native-media-trigger {
+    height: 28px;
+    font-size: 14px;
+  }
+  .native-floor-library .native-music-current { font-size: 12px; }
+  .native-floor-library .native-music-mode-label { font-size: 10px; }
+  .native-floor-library .archive-viewer-controls {
+    gap: .55em;
+    font-size: 14px;
+  }
+  .native-floor-library .archive-viewer-controls button {
+    min-width: 30px;
+    min-height: 27px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .native-music-disc, .native-music-disc img { animation: none; }
   .native-page .native-archive-slot:is(:hover,:is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus)):not(:disabled) .native-archive-cursor { opacity: 1; }

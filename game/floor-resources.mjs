@@ -24,6 +24,17 @@ for (const { id, name, aliases = [] } of floorMusicNameCatalog) {
   for (const label of [id, name, ...aliases]) floorMusic.set(label, id);
 }
 
+export function createFloorGallery(tracks, sceneImage) {
+  const scenes = floorSceneGroups.flatMap(group => {
+    const periods = Object.entries(group.variants);
+    return periods.length
+      ? periods.map(([period, id]) => ({ label: group.name + '-' + period, src: sceneImage(id) }))
+      : [{ label: group.name, src: sceneImage(group.default) }];
+  });
+  const music = floorMusicNameCatalog.map(({ id, name }) => ({ label: name, src: tracks.get(id) }));
+  return { scenes: scenes.filter(({ src }) => src), tracks: music.filter(({ src }) => src) };
+}
+
 const roleDefinitions = [
   ['kurisu', ['牧濑红莉栖', '牧瀬紅莉栖', '红莉栖', '紅莉栖'], {
     白大褂: { C: 'c-lab-coat', AB: 'ab-2' }, 常服: { C: 'c', AB: 'ab' },

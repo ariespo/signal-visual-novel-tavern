@@ -114,7 +114,7 @@ function mountSlots(onSlot, describe) {
   };
 }
 
-function mountGallery(stage, gallery, closePreview) {
+function mountGallery(stage, gallery, closePreview, pad = true) {
   const scenes = [...gallery.querySelectorAll('figure')].map(figure => ({
     figure, image: figure.querySelector('img'), label: figure.querySelector('figcaption').textContent,
   }));
@@ -195,8 +195,16 @@ function mountGallery(stage, gallery, closePreview) {
     });
     return control;
   });
-  gallery.addEventListener('keydown', event => arrowFocus(event, thumbnails, 4));
-  for (let i = scenes.length; i < 12; i++) gallery.append(emptyThumbnail(false));
+  gallery.addEventListener('keydown', event => {
+    if (!event.key.startsWith('Arrow')) return;
+    const columns = Number(getComputedStyle(gallery).getPropertyValue('--floor-gallery-columns')) || 4;
+    arrowFocus(event, thumbnails, columns);
+  });
+  if (pad) {
+    for (let i = scenes.length; i < 12; i++) gallery.append(emptyThumbnail(false));
+  } else if (!scenes.length) {
+    gallery.append(element('p', 'floor-gallery-empty', '暂无可预览的场景'));
+  }
   return dismiss;
 }
 
@@ -379,66 +387,94 @@ function mountFilms(stage, films, onPlayback) {
   render();
   return { panel, stop: () => dismiss(false) };
 }
-function mountLibrary(tracks, films, onPlayback) {
+function mountLibrary(tracks, films, onPlayback, floorGallery) {
   const dialog = $('extra-dialog');
   const [background, titleArt, ...tabChrome] = nativeArtwork.extra.chrome;
-  const stage = surface(dialog, [background, titleArt], 'native-library');
-  const gallery = place($('gallery'), 235, 213, 1598, 749);
-  const headings = place(artwork(nativeArtwork.extra.cg, 'native-static'), 1330, 64, 528, 84);
+  const stage = surface(dialog, floorGallery ? [background] : [background, titleArt], 'native-library');
+  const gallery = $('gallery');
+  if (floorGallery) {
+    dialog.classList.add('native-floor-library');
+    $('extra-heading').textContent = '鉴赏';
+    dialog.querySelector('.dialog-heading button').setAttribute('aria-label', '关闭鉴赏');
+    gallery.classList.add('floor-gallery');
+  } else {
+    place(gallery, 235, 213, 1598, 749);
+  }
   const content = element('div', 'native-library-content');
-  for (const { src, rect, opacity } of tabChrome) {
-    const layer = place(artwork(src, 'native-static native-library-tab-chrome'), ...rect);
-    layer.style.opacity = opacity;
-    content.append(layer);
+  let headings;
+  let pagePlate;
+  let pageNumber;
+  let catalogButton;
+  if (!floorGallery) {
+    for (const { src, rect, opacity } of tabChrome) {
+      const layer = place(artwork(src, 'native-static native-library-tab-chrome'), ...rect);
+      layer.style.opacity = opacity;
+      content.append(layer);
+    }
+    headings = place(artwork(nativeArtwork.extra.cg, 'native-static'), 1330, 64, 528, 84);
+    pagePlate = place(artwork(art('cgmode', 48), 'native-static'), 36, 974, 998, 65);
+    pageNumber = place(artwork(art('cgmode', 60), 'native-static'), 260, 991, 44, 12);
+    catalogButton = place(button('native-page-button native-catalog-button', '素材浏览'), 1450, 976, 344, 53);
+    catalogButton.textContent = '素材浏览';
+    catalogButton.setAttribute('aria-haspopup', 'dialog');
   }
   content.append(gallery);
   stage.append(content);
-  const dismiss = mountGallery(stage, gallery, content);
+  const dismiss = mountGallery(stage, gallery, content, !floorGallery);
   const music = mountMusic(content, tracks, onPlayback);
-  const movie = mountFilms(content, films, onPlayback);
-  const catalogButton = place(button('native-page-button native-catalog-button', '素材浏览'), 1450, 976, 344, 53);
-  catalogButton.textContent = '素材浏览';
-  catalogButton.setAttribute('aria-haspopup', 'dialog');
-  const tabs = [
+  const movie = floorGallery ? null : mountFilms(content, films, onPlayback);
+  const tabList = floorGallery ? [
+    ['cg', '场景鉴赏'],
+    ['music', '音乐鉴赏'],
+  ] : [
     ['cg', '事件图鉴赏', 17, 530],
     ['music', '音乐鉴赏', 20, 660],
     ['movie', '影片鉴赏', 18, 788],
-  ].map(([kind, label, icon, y]) => {
-    const tab = place(button('native-page-button native-library-tab', label), 78, y - 49, 124, 98);
-    tab.append(artwork(art('cgmode', icon)));
+  ];
+  const tabs = tabList.map(([kind, label, icon, y]) => {
+    const tab = button('native-page-button native-library-tab', label);
+    if (floorGallery) {
+      tab.classList.add('floor-gallery-tab');
+      tab.textContent = label;
+    } else {
+      place(tab, 78, y - 49, 124, 98);
+      tab.append(artwork(art('cgmode', icon)));
+    }
     tab.dataset.sourcePressSound = 'page';
     tab.addEventListener('click', () => select(kind));
     content.append(tab);
     return { tab, kind };
   });
   content.addEventListener('keydown', event => arrowFocus(event, tabs.map(({ tab }) => tab), 1));
-  const pagePlate = place(artwork(art('cgmode', 48), 'native-static'), 36, 974, 998, 65);
-  const pageNumber = place(artwork(art('cgmode', 60), 'native-static'), 260, 991, 44, 12);
-  content.append(headings, pagePlate, pageNumber, catalogButton);
+  if (!floorGallery) content.append(headings, pagePlate, pageNumber, catalogButton);
+  function stopPlayback() {
+    music.stop();
+    movie?.stop();
+  }
   function select(kind) {
     content.dataset.pane = kind;
-    music.stop();
-    movie.stop();
+    stopPlayback();
     gallery.hidden = kind !== 'cg';
-    pagePlate.hidden = pageNumber.hidden = kind !== 'cg';
     music.panel.hidden = kind !== 'music';
-    movie.panel.hidden = kind !== 'movie';
-    headings.src = nativeArtwork.extra[kind];
-    headings.style.left = (kind === 'cg' ? 1330 : 1216) / 19.2 + '%';
-    headings.style.width = (kind === 'cg' ? 528 : 642) / 19.2 + '%';
+    if (movie) {
+      movie.panel.hidden = kind !== 'movie';
+      pagePlate.hidden = pageNumber.hidden = kind !== 'cg';
+      headings.src = nativeArtwork.extra[kind];
+      headings.style.left = (kind === 'cg' ? 1330 : 1216) / 19.2 + '%';
+      headings.style.width = (kind === 'cg' ? 528 : 642) / 19.2 + '%';
+    }
     for (const item of tabs) item.tab.setAttribute('aria-pressed', String(item.kind === kind));
   }
   select('cg');
   dialog.addEventListener('close', () => {
     dismiss(false);
-    music.stop();
-    movie.stop();
+    stopPlayback();
   });
-  return catalogButton;
+  return { catalogButton, stopPlayback };
 }
 
-export function initNativeArchivePages({ onSlot, describe, tracks, films, onPlayback }) {
+export function initNativeArchivePages({ onSlot, describe, tracks, films, onPlayback, floorGallery = false }) {
   const render = mountSlots(onSlot, describe);
-  const catalogButton = mountLibrary(tracks, films, onPlayback);
-  return { render, catalogButton };
+  const library = mountLibrary(tracks, films, onPlayback, floorGallery);
+  return { render, ...library };
 }

@@ -39,7 +39,6 @@ async function waitForTitleArt(title) {
   if (!decoded) {
     image.hidden = true;
     image.removeAttribute('src');
-    title.removeAttribute('data-source-poster');
   }
 }
 
@@ -81,7 +80,7 @@ if (mount && !mount.dataset.vnStarted) {
   launch().catch(error => {
     const status = document.createElement('p');
     status.setAttribute('role', 'alert');
-    status.textContent = '回声调度室未能启动。' + error.message;
+    status.textContent = '游戏未能启动。' + error.message;
     mount.replaceChildren(status);
   });
 }
