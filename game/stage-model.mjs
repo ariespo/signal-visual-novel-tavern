@@ -19,6 +19,7 @@ function normalizedAction(entry) {
     id: entry.id, label: entry.label ?? entry.id, src, video: movie.test(src),
     durationMs: Number.isFinite(entry.durationMs) && entry.durationMs > 0 ? entry.durationMs : null,
     loop: Boolean(entry.loop), staticState: entry.durationMs === 0 && !movie.test(src),
+    preview: /(?:^|\/)(?:timeline|selector)-\d/.test(entry.src),
     armVisibility: entry.armVisibility,
     nativeCrop: entry.src === 'kurisu/c-lab-coat/nod.webp',
   };
@@ -221,27 +222,29 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const expression = stillState?.id ?? '';
     const gesture = action && !action.staticState ? action : null;
     const blink = Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3;
-    const detail = actor.halfBody || (blink && catalog.detailAvailable) ? 'close' : '';
+    const highDetail = actor.highDetail || actor.halfBody;
+    const detail = actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
     const route = [actor.character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
     const performanceAction = motion && gesture
       ? selectPortraitPerformance(catalog, ...route, gesture.id, detail, Boolean(performanceStill?.detail)) : null;
-    const highDetail = actor.highDetail || actor.halfBody;
     const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
+    // Imported timeline and selector previews are rendered at 448 px for the catalog.
+    const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
     // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
     const pending = !performanceAction && gesture && (catalog.awaitingPerformance(...route, gesture.id, detail) ||
       (!performanceStill?.detail && catalog.awaitingPerformance(...route, gesture.id)));
     let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
     if (playing && highDetail) {
       const detailAction = catalog.detailPortrait(actor.character, variant.id, playing.id);
-      if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
-      if (performanceStill?.detail) playing = null;
+      if (performanceStill?.detail || (playing.preview && !detailAction)) playing = null;
+      else if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
     }
     // The box spans 93% of the stage. Keep its top 37% inside the viewport at the default anchor.
     const scale = inRange(actor.scale, 1, .1, actor.halfBody ? 2.86 : 2.5);
     actors.push({
       id: actor.id, character: actor.character, expression, detail,
-      still: detailStill || stillState?.src || variant.still, variant: variant.id,
+      still: detailStill || fallbackStill, variant: variant.id,
       performanceStill, performanceAction, performanceActionId: gesture?.id, pendingPerformanceAction: Boolean(pending),
       performanceKey: gesture && actor.actionCue != null ? `${actor.actionCue}:${gesture.id}` : undefined,
       detailedStill: Boolean(detailStill),

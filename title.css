@@ -1,3 +1,7 @@
+[data-signal-vn][data-vn-loading] .title-screen {
+  display: none;
+}
+
 .title-screen:has(#title-art:not([hidden]))::after {
   background: none;
 }

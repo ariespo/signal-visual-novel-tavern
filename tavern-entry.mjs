@@ -26,6 +26,23 @@ function loadStyleMedia() {
   }
 }
 
+async function waitForTitleArt(title) {
+  const image = title.querySelector('#title-art');
+  if (image.hidden) return;
+
+  let timeout;
+  const decoded = await Promise.race([
+    image.decode().then(() => true, () => false),
+    new Promise(resolve => { timeout = setTimeout(() => resolve(false), 2500); }),
+  ]);
+  clearTimeout(timeout);
+  if (!decoded) {
+    image.hidden = true;
+    image.removeAttribute('src');
+    title.removeAttribute('data-source-poster');
+  }
+}
+
 async function launch() {
   setMediaBase(mount.dataset.vnMediaBase);
   const css = styleSheets.map(file => new Promise((resolve, reject) => {
@@ -48,8 +65,15 @@ async function launch() {
   const [markup] = await Promise.all([shell, ...css]);
   const template = document.createElement('template');
   template.innerHTML = markup;
-  mount.replaceChildren(template.content);
+  const loading = mount.querySelector(':scope > [role="status"]');
+  mount.dataset.vnLoading = '';
+  mount.append(template.content);
   await import('./game/main.mjs');
+  const title = mount.querySelector('#title');
+  if (title.hidden) loading?.remove();
+  await waitForTitleArt(title);
+  loading?.remove();
+  delete mount.dataset.vnLoading;
 }
 
 if (mount && !mount.dataset.vnStarted) {

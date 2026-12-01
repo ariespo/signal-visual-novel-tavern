@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setMediaBase } from '../game/asset-url.mjs';
+import { floorOptions } from '../game/floor-resources.mjs';
+import { compileFloorScript } from '../game/floor-script.mjs';
 import { paintPortrait } from '../game/portrait-composition.mjs';
 import { createStageCatalog, resolveStageFrame } from '../game/stage-model.mjs';
 
@@ -72,4 +74,66 @@ test('uses the neutral blink atlas for middle and far portraits without changing
   const visible = resolveStageFrame({ actors }, catalog).actors;
   assert.deepEqual(visible.map(actor => [actor.scale, actor.y, actor.anchorOffset]), [[1.5, 146, 0], [1, 100, 0]]);
   assert.ok(visible.every(actor => actor.performanceStill.hasBlink && actor.face === null));
+});
+
+const exampleCharacters = [
+  { id: 'suzuha', variants: [{
+    id: 'b', still: 'suzuha/b/still.webp', actions: [
+      { id: 'timeline-004', src: 'suzuha/b/timeline-004.webp', durationMs: 0 },
+      { id: 'timeline-044', src: 'suzuha/b/timeline-044.webp', durationMs: 2200 },
+    ],
+  }] },
+  { id: 'yugo', variants: [{
+    id: 'ab-2', still: 'yugo/ab-2/still.webp', actions: [
+      { id: 'timeline-002', src: 'yugo/ab-2/timeline-002.webp', durationMs: 0 },
+    ],
+  }] },
+];
+
+test('keeps the same costume and pose during atlas loading and excludes catalog previews from enlarged shots', async () => {
+  const catalog = createStageCatalog({
+    characters: exampleCharacters, detailAvailable: true, loadPerformance: async () => null,
+  });
+  const cue = ['suzuha', 'b', 'timeline-004', '', 'close'];
+  const rendering = catalog.requestPerformance(...cue);
+  const [middle] = resolveStageFrame({ actors: [{
+    id: 'suzuha', character: 'suzuha', variant: 'b', expression: 'timeline-004', highDetail: true,
+  }] }, catalog).actors;
+  assert.equal(middle.expression, 'timeline-004');
+  assert.equal(middle.still, 'http://127.0.0.1:47842/assets/imported/characters/suzuha/b/still.webp');
+
+  assert.equal(await rendering, null);
+  const [far, close, farAction, closeAction] = resolveStageFrame({ actors: [
+    { id: 'far', character: 'yugo', variant: 'ab-2', expression: 'timeline-002', blink: 0 },
+    { id: 'close', character: 'yugo', variant: 'ab-2', expression: 'timeline-002', halfBody: true },
+    { id: 'far-action', character: 'suzuha', variant: 'b', action: 'timeline-044', blink: 0 },
+    { id: 'close-action', character: 'suzuha', variant: 'b', action: 'timeline-044', halfBody: true },
+  ] }, createStageCatalog({ characters: exampleCharacters })).actors;
+  assert.match(far.still, /\/yugo\/ab-2\/timeline-002\.webp$/);
+  assert.match(close.still, /\/yugo\/ab-2\/still\.webp$/);
+  assert.match(farAction.action.src, /\/suzuha\/b\/timeline-044\.webp$/);
+  assert.equal(closeAction.action, null);
+});
+
+test('an authored middle shot requests the exact costume and expression atlas with blinking disabled', async () => {
+  const source = '/assets/portrait-detail/performance-suzuha-b-timeline-004-still.webp';
+  const catalog = createStageCatalog({
+    characters: exampleCharacters, detailAvailable: true,
+    loadPerformance: async (character, variant, expression, action, detail) => ({
+      ...detailed, character, variant, expression, action, detail, src: source,
+    }),
+  });
+  const { graph } = compileFloorScript(
+    '阿万音铃羽|服装=常服|姿势=B|表情=timeline-004|远近=中|测试',
+    floorOptions(catalog),
+  );
+  const [line] = Object.values(graph);
+  const directions = { ...line, actors: line.actors.map(actor => ({ ...actor, blink: 0 })) };
+  const [shot] = resolveStageFrame(directions, catalog).actors;
+  assert.equal(shot.detail, 'close');
+  assert.equal(shot.scale, 1.5625);
+  await catalog.requestPerformance(shot.character, shot.variant, shot.expression, '', shot.detail);
+  const [ready] = resolveStageFrame(directions, catalog).actors;
+  assert.equal(ready.performanceStill.src, 'http://127.0.0.1:47842' + source);
+  assert.equal(ready.performanceStill.height, 2304);
 });
