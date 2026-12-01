@@ -25,18 +25,24 @@ function floorText(message, requireFloorStart = false) {
     .join('\n');
 }
 
+export function compileTavernFloor(message) {
+  if (typeof message !== 'string') return null;
+  const text = floorText(message, true);
+  if (!text) return null;
+  const { graph } = compileFloorScript(text, playbackOptions);
+  return graph['floor-1'] ? { text, graph } : null;
+}
+
 export function findPlayableTavernFloor(source) {
   if (!Array.isArray(source)) return null;
 
   let latest = null;
   for (const reply of source) {
-    if (reply?.role !== 'assistant' || reply.is_hidden || typeof reply.message !== 'string') continue;
+    if (reply?.role !== 'assistant' || reply.is_hidden) continue;
     const messageId = reply.message_id;
     if (!Number.isSafeInteger(messageId) || messageId < 0 || (latest && messageId <= latest.messageId)) continue;
-    const text = floorText(reply.message, true);
-    if (text && compileFloorScript(text, playbackOptions).graph['floor-1']) {
-      latest = { messageId, text };
-    }
+    const floor = compileTavernFloor(reply.message);
+    if (floor) latest = { messageId, text: floor.text };
   }
   return latest;
 }

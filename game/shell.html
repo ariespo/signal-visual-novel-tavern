@@ -27,6 +27,7 @@
           <button id="title-extra" type="button" aria-label="鉴赏" aria-haspopup="dialog">鉴赏</button>
           <button id="title-settings" type="button" aria-label="设置" aria-haspopup="dialog">设置</button>
           <button id="title-help" type="button" aria-label="帮助" aria-haspopup="dialog">帮助</button>
+          <button id="title-reader" type="button" aria-haspopup="dialog" hidden>阅读模式</button>
         </nav>
       </div>
     </section>
@@ -84,6 +85,7 @@
       <button id="quick-save" type="button">快速存档</button>
       <button id="quick-load" type="button" disabled>快速读档</button>
       <button id="history" type="button" aria-haspopup="dialog">历史</button>
+      <button id="story-reader" type="button" aria-haspopup="dialog" hidden>阅读模式</button>
       <button id="story-settings" type="button" aria-haspopup="dialog">设置</button>
       <button id="story-fullscreen" type="button">切换全屏</button>
       <button id="story-help" type="button" aria-haspopup="dialog">帮助</button>
@@ -94,6 +96,28 @@
   <dialog id="history-dialog" aria-labelledby="history-heading">
     <div class="dialog-heading"><h2 id="history-heading">对话历史</h2><form method="dialog"><button type="submit" aria-label="关闭对话历史">×</button></form></div>
     <ol id="history-list" class="history-list"></ol>
+  </dialog>
+
+  <dialog id="reader-dialog" class="tavern-reader" aria-labelledby="reader-heading">
+    <header class="reader-header">
+      <div class="dialog-heading">
+        <h2 id="reader-heading">阅读模式</h2>
+        <form method="dialog"><button id="reader-close" type="submit" aria-label="关闭阅读模式">返回</button></form>
+      </div>
+      <label class="reader-floor-label" for="reader-floor">
+        跳至楼层
+        <select id="reader-floor" aria-controls="reader-lines"></select>
+      </label>
+    </header>
+    <div class="reader-body">
+      <p id="reader-empty" role="status" hidden>当前聊天还没有可阅读的剧情。</p>
+      <article id="reader-lines" aria-label="剧情正文" tabindex="0"></article>
+    </div>
+    <nav class="reader-pagination" aria-label="剧情翻页">
+      <button id="reader-prev" type="button" aria-controls="reader-lines">上一页</button>
+      <output id="reader-page" role="status" aria-atomic="true"></output>
+      <button id="reader-next" type="button" aria-controls="reader-lines">下一页</button>
+    </nav>
   </dialog>
 
   <dialog id="phone-dialog" aria-labelledby="phone-heading">

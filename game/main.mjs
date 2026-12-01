@@ -24,6 +24,7 @@ import { assetUrl, hasMediaBase } from './asset-url.mjs';
 import { isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
 import { createTavernArchive } from './tavern-archive.mjs';
+import { createTavernReader } from './tavern-reader.mjs';
 import { mountPhoneStatus } from './phone-status.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +52,9 @@ const tavernReply = fullscreenTavern && typeof window.sendSignalVnMessage === 'f
   ? createTavernReply({ choices, send: text => window.sendSignalVnMessage(text) }) : null;
 const tavernArchive = fullscreenTavern && typeof window.branchSignalVnChat === 'function'
   ? createTavernArchive({ onSelect: confirmTavernBranch }) : null;
+const tavernReader = fullscreenTavern && typeof window.getSignalVnArchive === 'function'
+  ? createTavernReader($('reader-dialog')) : null;
+$('title-reader').hidden = $('story-reader').hidden = !tavernReader;
 let currentFloor = readTavernFloor();
 let gameVisible = true;
 let tavernStarted = false;
@@ -600,8 +604,8 @@ function step(fromTimer = false) {
   renderLine();
 }
 
-function showStory(snapshot = null, playSeconds = 0, { keepPhoneOpen = false, keepStage = false } = {}) {
-  if (!keepPhoneOpen || !phoneDialog.open) currentDialog()?.close();
+function showStory(snapshot = null, playSeconds = 0, { keepDialog = false, keepStage = false } = {}) {
+  if (!keepDialog) currentDialog()?.close();
   setMode('');
   activeStory = storyFor(snapshot);
   progress = createProgress(snapshot, activeStory);
@@ -680,6 +684,7 @@ function returnFromDialog(dialog) {
   const parent = dialogParents.get(dialog);
   if (parent) openDialog(parent, dialogParents.get(parent));
   else dialog.close();
+  if (dialog === tavernReader?.dialog && parent) $('story-reader').focus();
   refreshDialogState();
 }
 
@@ -720,6 +725,14 @@ function showArchive(kind) {
   const parent = currentDialog();
   archive.render(kind, kind === 'quick' ? saves.quick : saves.manual);
   openDialog($(kind + '-dialog'), parent);
+}
+
+function showTavernReader(parent = null) {
+  if (!tavernReader || waitingForReply || branchPending) return;
+  const entries = window.getSignalVnArchive()?.entries;
+  tavernReader.render(entries, parent ? currentFloor?.messageId : undefined);
+  openDialog(tavernReader.dialog, parent);
+  tavernReader.focus();
 }
 
 function showTavernArchive() {
@@ -858,6 +871,8 @@ archive.catalogButton?.addEventListener('click', () => openDialog($('catalog-dia
 
 useButton('new-game', startNewStory);
 useButton('continue', () => fullscreenTavern ? showTavernArchive() : openDialog($('continue-dialog')));
+useButton('title-reader', () => showTavernReader());
+useButton('story-reader', () => showTavernReader($('system-dialog')));
 useButton('continue-load', () => showArchive('load'));
 useButton('continue-quick', () => showArchive('quick'));
 useButton('title-extra', () => openDialog(floorGallery ? libraryDialog : $('extra-menu-dialog')));
@@ -1052,7 +1067,7 @@ function sendControllerInput(key, type) {
   const dialog = currentDialog();
   const preview = dialog?.querySelector('.archive-viewer:not([hidden])');
   const scope = preview || dialog || (!title.hidden ? (tavernReply ? title : title.querySelector('.title-menu')) : storyScreen);
-  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, .tavern-phone #phone-list')]
+  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, .tavern-phone #phone-list, #reader-lines')]
     .filter(control => control.getClientRects().length && !control.closest('[inert]'));
   setSourceInput(document, 'gamepad');
   const control = targets.includes(document.activeElement) ? document.activeElement : null;
@@ -1079,7 +1094,7 @@ function sendControllerInput(key, type) {
     control.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
-  if (control?.id === 'phone-list' && (key === 'ArrowUp' || key === 'ArrowDown')) {
+  if ((control?.id === 'phone-list' || control?.id === 'reader-lines') && (key === 'ArrowUp' || key === 'ArrowDown')) {
     const previous = control.scrollTop;
     control.scrollTop += (key === 'ArrowUp' ? -1 : 1) * control.clientHeight * .7;
     if (control.scrollTop !== previous) return;
@@ -1117,7 +1132,7 @@ if (inTavern) {
     function syncReplyWaiting(busy) {
       waitingForReply = busy;
       tavernReply?.setPending(busy);
-      for (const id of ['new-game', 'advance', 'system', 'auto', 'skip', 'phone']) $(id).disabled = busy;
+      for (const id of ['new-game', 'advance', 'system', 'auto', 'skip', 'phone', 'title-reader', 'story-reader']) $(id).disabled = busy;
       refreshSaveButtons();
       if (tavernStarted && !storyScreen.hidden) {
         const canReply = canReplyTo(activeStory[progress.id]) && revealed;
@@ -1150,8 +1165,10 @@ if (inTavern) {
         floorStory = null;
         installFloorStory(next?.text, previousNode);
         if (tavernStarted && !branchPending) {
-          if (floorStory) showStory(null, elapsed, { keepPhoneOpen: true, keepStage: Boolean(previousNode) });
-          else waitForFirstTavernReply();
+          if (floorStory) {
+            const keepDialog = phoneDialog.open || tavernReader?.dialog.open;
+            showStory(null, elapsed, { keepDialog, keepStage: Boolean(previousNode) });
+          } else waitForFirstTavernReply();
         }
       }
       refreshSaveButtons();
