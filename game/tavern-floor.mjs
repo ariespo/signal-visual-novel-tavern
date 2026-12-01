@@ -1,25 +1,44 @@
 import { floorOptions } from './floor-resources.mjs';
 import { compileFloorScript } from './floor-script.mjs';
 
-const hiddenMarkup = /<!--[\s\S]*?(?:-->|$)|<(UpdateVariable|think|thinking|analysis)(?=[\s/>])[^<>]*?(?:\/>|>[\s\S]*?(?:<\/\1\s*>|$))/gi;
-const vnPlayStart = /<VNPlay(?=[\s>])/i;
-const vnPlayBlock = /<VNPlay(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/VNPlay\s*>/i;
-const openingFloorFence = /^`{3,}(?:text|txt|plaintext)?[ \t]*\r?\n[ \t]*/iu;
+const floorMarkup = /<!--[\s\S]*?(?:-->|$)|<(\/?)(game|vnplay|think(?:ing)?(?:[_-][a-z0-9]+)*|analysis|UpdateVariable|bbs_start|bbs_end|options|summary|comment|StatusPlaceHolderImpl)(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+const closingVnPlay = /^<\/vnplay\s*>$/i;
 const playbackOptions = floorOptions({ characters: new Map() });
-const plainFloorNames = new Set([
-  '场景', '音乐', '旁白', '选项', '冈部伦太郎', '岡部倫太郎', '冈伦', 'オカリン',
-  ...playbackOptions.roles.keys(),
-].map(name => name.toLowerCase()));
 
-function floorText(message, requireFloorStart = false) {
-  const visibleText = message.replace(hiddenMarkup, '');
-  if (requireFloorStart) {
-    const start = visibleText.trimStart().replace(openingFloorFence, '');
-    const speaker = /^([^|\r\n]+)\|/u.exec(start)?.[1].trimEnd().toLowerCase();
-    if (!plainFloorNames.has(speaker) && vnPlayStart.exec(start)?.index !== 0) return '';
+function lastClosedVnPlay(message) {
+  let visible = '';
+  let offset = 0;
+  let hiddenTag;
+  let hiddenDepth = 0;
+  const openBlocks = [];
+  let lastBlock;
+  for (const match of message.matchAll(floorMarkup)) {
+    const [tag, closing, name] = match;
+    const label = name?.toLowerCase();
+    if (!hiddenDepth) visible += message.slice(offset, match.index);
+    offset = match.index + tag.length;
+    if (!label || label === 'game' || tag.endsWith('/>')) continue;
+    if (label === 'vnplay') {
+      if (hiddenDepth) continue;
+      if (!closing) openBlocks.push(visible.length);
+      else if (closingVnPlay.test(tag) && openBlocks.length) {
+        lastBlock = { start: openBlocks.pop(), end: visible.length };
+      }
+      continue;
+    }
+    // Treat metadata as opaque and match the outer tag even if its children are malformed.
+    if (closing) {
+      if (hiddenDepth && label === hiddenTag) hiddenDepth--;
+    } else if (!hiddenDepth || label === hiddenTag) {
+      hiddenTag = label;
+      hiddenDepth++;
+    }
   }
-  const body = vnPlayStart.test(visibleText) ? vnPlayBlock.exec(visibleText)?.[1] ?? '' : visibleText;
-  return body.split(/\r\n?|\n/)
+  return lastBlock ? visible.slice(lastBlock.start, lastBlock.end) : '';
+}
+
+function floorText(message) {
+  return lastClosedVnPlay(message).split(/\r\n?|\n/)
     .map(line => line.trim())
     .filter(line => /^(?![#>`|~])[^<>|]+\|\s*\S/u.test(line))
     .join('\n');
@@ -27,7 +46,7 @@ function floorText(message, requireFloorStart = false) {
 
 export function compileTavernFloor(message) {
   if (typeof message !== 'string') return null;
-  const text = floorText(message, true);
+  const text = floorText(message);
   if (!text) return null;
   const { graph } = compileFloorScript(text, playbackOptions);
   return graph['floor-1'] ? { text, graph } : null;
@@ -42,7 +61,7 @@ export function findPlayableTavernFloor(source) {
     const messageId = reply.message_id;
     if (!Number.isSafeInteger(messageId) || messageId < 0 || (latest && messageId <= latest.messageId)) continue;
     const floor = compileTavernFloor(reply.message);
-    if (floor) latest = { messageId, text: floor.text };
+    if (floor) latest = { messageId, text: floor.text, message: reply.message };
   }
   return latest;
 }

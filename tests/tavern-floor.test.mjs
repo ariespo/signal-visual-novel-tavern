@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { floorOptions } from '../game/floor-resources.mjs';
 import { compileFloorScript } from '../game/floor-script.mjs';
-import { findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
+import { compileTavernFloor, findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
+import { createTavernReadingPages } from '../game/tavern-reader-data.mjs';
 
 function addGlobals(t, globals) {
   for (const [name, value] of Object.entries(globals)) {
@@ -24,6 +25,10 @@ function mockFloor(t, message) {
   });
 }
 
+function vnplay(text) {
+  return '<VNPlay>\n' + text + '\n</VNPlay>';
+}
+
 test('returns no floor in a standalone browser', () => {
   assert.equal(isTavernFloor(), false);
   assert.equal(readTavernFloor(), null);
@@ -37,7 +42,7 @@ test('rereads the selected raw swipe of floor zero', (t) => {
     getChatMessages: (messageId, { include_swipes = false } = {}) => {
       if (messageId !== 0) return [{ message_id: 8, message: '旁白|最新楼层' }];
       if (include_swipes) return [{ message_id: 0, swipe_id: selectedSwipe, swipes }];
-      return [{ message_id: 0, role: 'assistant', message: swipes[selectedSwipe] }];
+      return [{ message_id: 0, role: 'assistant', message: vnplay(swipes[selectedSwipe]) }];
     },
   });
 
@@ -80,12 +85,12 @@ test('keeps playable rows within a titled VNPlay block and ignores MVU commands'
 });
 
 test('reads fenced floor text and skips common Markdown decorations', (t) => {
-  mockFloor(t, '## 示例\n```txt\n  旁白|灯亮了。\n```\n| A | B |\n— 说明文字');
+  mockFloor(t, '## 示例\n```txt\n<VNPlay>\n  旁白|灯亮了。\n| A | B |\n— 说明文字\n</VNPlay>\n```');
   assert.equal(readTavernFloor().text, '旁白|灯亮了。');
 });
 
-test('keeps valid plain rows ahead of an unfinished variable update', (t) => {
-  mockFloor(t, '旁白|收到。\n<UpdateVariable>\n旁白|还在写入的变量说明');
+test('keeps a closed VNPlay block ahead of an unfinished variable update', (t) => {
+  mockFloor(t, vnplay('旁白|收到。') + '\n<UpdateVariable>\n旁白|还在写入的变量说明');
   assert.equal(readTavernFloor().text, '旁白|收到。');
 });
 
@@ -192,7 +197,7 @@ test('can read a floor after a transient TavernHelper startup error', (t) => {
     getCurrentMessageId: () => 4,
     getChatMessages: () => {
       if (!ready) throw new Error('Chat not ready');
-      return [{ message_id: 4, role: 'assistant', message: '旁白|灯亮了。' }];
+      return [{ message_id: 4, role: 'assistant', message: vnplay('旁白|灯亮了。') }];
     },
   });
 
@@ -203,39 +208,90 @@ test('can read a floor after a transient TavernHelper startup error', (t) => {
 });
 
 test('selects the newest visible assistant floor by message ID', () => {
+  const message = '<think>分析</think>\n```text\n' + vnplay('场景|设备室\nKURISU|灯亮了。') + '\n```';
   assert.deepEqual(findPlayableTavernFloor([
-    { message_id: 2, role: 'assistant', message: '旁白|旧楼层。' },
-    { message_id: 7, role: 'assistant', message: '<think>分析</think>\n```text\n场景|设备室\nKURISU|灯亮了。\n```' },
-    { message_id: 9, role: 'assistant', is_hidden: true, message: '旁白|隐藏楼层。' },
-    { message_id: 6, role: 'assistant', message: '旁白|更早的楼层。' },
-    { message_id: 10, role: 'system', message: '旁白|系统消息。' },
-    { message_id: 11, role: 'user', message: '旁白|用户消息。' },
-  ]), { messageId: 7, text: '场景|设备室\nKURISU|灯亮了。' });
+    { message_id: 2, role: 'assistant', message: vnplay('旁白|旧楼层。') },
+    { message_id: 7, role: 'assistant', message },
+    { message_id: 9, role: 'assistant', is_hidden: true, message: vnplay('旁白|隐藏楼层。') },
+    { message_id: 6, role: 'assistant', message: vnplay('旁白|更早的楼层。') },
+    { message_id: 10, role: 'system', message: vnplay('旁白|系统消息。') },
+    { message_id: 11, role: 'user', message: vnplay('旁白|用户消息。') },
+    { message_id: 12, role: 'assistant', message: '旁白|没有标签的内容。' },
+  ]), { messageId: 7, text: '场景|设备室\nKURISU|灯亮了。', message });
 });
 
 test('keeps the latest playable scene when a newer reply only sets background and music', () => {
   assert.deepEqual(findPlayableTavernFloor([
     { message_id: 0, role: 'assistant', message: '<VNPlay>\n旁白|第一轮。\n</VNPlay>' },
     { message_id: 2, role: 'assistant', message: '<VNPlay>\n场景|设备室\n音乐|无\n</VNPlay>' },
-  ]), { messageId: 0, text: '旁白|第一轮。' });
+  ]), { messageId: 0, text: '旁白|第一轮。', message: vnplay('旁白|第一轮。') });
 });
 
 test('requires the compiled reply to contain a playable node', () => {
   const choices = { message_id: 2, role: 'assistant', message: '<VNPlay>\n音乐|无\n选项|打开柜门\n</VNPlay>' };
   const discarded = { ...choices, message_id: 4, message: '<VNPlay>\n选项|打开柜门\n音乐|无\n</VNPlay>' };
   assert.equal(findPlayableTavernFloor([discarded]), null);
-  assert.deepEqual(findPlayableTavernFloor([choices, discarded]), { messageId: 2, text: '音乐|无\n选项|打开柜门' });
+  assert.deepEqual(findPlayableTavernFloor([choices, discarded]), { messageId: 2, text: '音乐|无\n选项|打开柜门', message: choices.message });
 });
 
 test('selects a complete VNPlay block with an unlisted actor', () => {
+  const message = '<VNPlay title="等待 > 收到">\n值班员|收到。\n</VNPlay>\n旁白|块外内容。';
   assert.deepEqual(findPlayableTavernFloor([
-    { message_id: 0, role: 'assistant', message: '<VNPlay title="等待 > 收到">\n值班员|收到。\n</VNPlay>\n旁白|块外内容。' },
+    { message_id: 0, role: 'assistant', message },
     { message_id: 1, role: 'assistant', message: '<VNPlay>\n旁白|未完成。' },
-  ]), { messageId: 0, text: '值班员|收到。' });
+  ]), { messageId: 0, text: '值班员|收到。', message });
+});
+
+test('reads a VNPlay floor wrapped in the reasoning and game envelopes', (t) => {
+  const message = [
+    '<think_nya><VNPlay>\n旁白|思考中的示例。\n</VNPlay></think_nya></think>',
+    '<game mode="story"><bbs_start>日志\n旁白|论坛标题。\n</bbs_start>',
+    '~~~text', '<VNPlay title="入口 > 内部">',
+    '场景|设备室', '音乐|无', '旁白|灯光亮起。', '值班员|收到。', '选项|关门。', '</VNPlay>', '~~~',
+    '<UpdateVariable><Analysis>旁白|变量分析。</Analysis></UpdateVariable>',
+    '<bbs_end>日志</bbs_end><options>\n选项|块外操作。\n</options>',
+    '<summary>\n旁白|摘要。\n</summary><comment>\n旁白|评论。\n</comment></game>',
+    '<StatusPlaceHolderImpl/>',
+  ].join('\r\n');
+  const text = '场景|设备室\n音乐|无\n旁白|灯光亮起。\n值班员|收到。\n选项|关门。';
+  mockFloor(t, message);
+  assert.equal(readTavernFloor().text, text);
+  assert.deepEqual(findPlayableTavernFloor([{ message_id: 4, role: 'assistant', message }]), { messageId: 4, text, message });
+  assert.deepEqual(compileTavernFloor(message)?.graph['floor-2'].replyOptions, ['关门。']);
+  assert.deepEqual(createTavernReadingPages([{ messageId: 4, text: message }]), [{
+    messageId: 4,
+    lines: [{ speaker: '', text: '灯光亮起。' }, { speaker: '值班员', text: '收到。' }],
+  }]);
+});
+
+test('requires complete and visible VNPlay content', () => {
+  assert.equal(compileTavernFloor('<think_nya><think_nya>思考</think_nya><VNPlay>\n旁白|隐藏。\n</VNPlay></think_nya>'), null);
+  assert.equal(compileTavernFloor('<game><summary><VNPlay>\n旁白|摘要。\n</VNPlay></summary></game>'), null);
+  assert.equal(compileTavernFloor('<game><bbs_start>头部</bbs_start><VNPlay>\n旁白|生成中。'), null);
+  assert.equal(compileTavernFloor('<game>\n旁白|缺少演出标签。\n</game>'), null);
+  assert.equal(compileTavernFloor('旁白|没有演出标签。'), null);
+});
+
+test('reads the last closed visible VNPlay even when a newer block is still open', (t) => {
+  const message = [
+    '这里是前言。', '</VNPlay>', vnplay('旁白|最早的一稿。'),
+    '<VNPlay title="采用 > v2">\n旁白|正式内容。\n</vnpLAY >',
+    '<options>' + vnplay('旁白|选项中的示例。') + '</options>',
+    '<VNPlay />', '<VNPlay>\n旁白|下一稿还未闭合。',
+  ].join('\n');
+  mockFloor(t, message);
+  assert.equal(readTavernFloor().text, '旁白|正式内容。');
+  assert.equal(compileTavernFloor(message)?.text, '旁白|正式内容。');
+  assert.deepEqual(createTavernReadingPages([{ messageId: 4, text: message }]), [{
+    messageId: 4,
+    lines: [{ speaker: '', text: '正式内容。' }],
+  }]);
+  assert.equal(compileTavernFloor(message + '</VNPlay>')?.text, '旁白|下一稿还未闭合。');
+  assert.equal(compileTavernFloor(message + '</VNPlay>' + vnplay('音乐|无')), null);
 });
 
 test('reads the active raw swipe from each TavernHelper message', () => {
-  const swipes = ['换成普通回复 | 只有一个分隔符', '旁白|当前候选。'];
+  const swipes = ['换成普通回复 | 只有一个分隔符', vnplay('旁白|当前候选。')];
   const reply = {
     message_id: 2,
     role: 'assistant',
@@ -243,7 +299,7 @@ test('reads the active raw swipe from each TavernHelper message', () => {
     swipe_id: 1,
     swipes,
   };
-  assert.deepEqual(findPlayableTavernFloor([reply]), { messageId: 2, text: '旁白|当前候选。' });
+  assert.deepEqual(findPlayableTavernFloor([reply]), { messageId: 2, text: '旁白|当前候选。', message: swipes[1] });
   assert.equal(findPlayableTavernFloor([{ ...reply, message: swipes[0], swipe_id: 0 }]), null);
 });
 
@@ -319,9 +375,10 @@ test('attaches reply options to the last dialogue without turning them into loca
 });
 
 test('recognizes option-only floors and renders a terminal reply without dialogue', () => {
-  const replies = [{ message_id: 8, role: 'assistant', message: '选项|返回研究所\n选项|先打电话' }];
+  const text = '选项|返回研究所\n选项|先打电话';
+  const replies = [{ message_id: 8, role: 'assistant', message: vnplay(text) }];
   const floor = findPlayableTavernFloor(replies);
-  assert.deepEqual(floor, { messageId: 8, text: replies[0].message });
+  assert.deepEqual(floor, { messageId: 8, text, message: replies[0].message });
 
   const { graph, warnings } = compileFloorScript('场景|设备室\n' + floor.text, floorOptions({ characters: new Map() }));
   assert.deepEqual(warnings, []);

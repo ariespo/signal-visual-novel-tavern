@@ -12,6 +12,6 @@ test('describes the first playable moment without leaking directives or hidden t
 });
 
 test('previews playable choice-only floors and identifies presentation-free messages', () => {
-  assert.equal(describeArchiveEntry({ messageId: 4, text: '选项|听听楼梯里的声音。' }), '听听楼梯里的声音。');
+  assert.equal(describeArchiveEntry({ messageId: 4, text: '<VNPlay>\n选项|听听楼梯里的声音。\n</VNPlay>' }), '听听楼梯里的声音。');
   assert.equal(describeArchiveEntry({ messageId: 7, text: '场景|设备室\n音乐|无' }), '这条楼层没有可播放的演出文本。');
 });

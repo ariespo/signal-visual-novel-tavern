@@ -342,7 +342,7 @@ function mountGame() {
 
   frame.signalVnReader = Object.freeze({
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
-    getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.text }] : [],
+    getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.message }] : [],
     getChatId: () => activeChatId,
     getLatestMessageId: hostArchive.getLatestMessageId,
     getLatestStatData: () => !disposed && !pendingReset && activeChatId && getChatId() === activeChatId
