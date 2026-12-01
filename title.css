@@ -176,3 +176,98 @@
     background-position: var(--wipe-enter-end) 0%;
   }
 }
+
+.source-button-skin > .source-localized-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #e7e7dc;
+  font: 700 clamp(.85rem, 2.18cqw, 2.65rem) / 1 "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  text-shadow: 0 1px .25em #050708, 0 0 .35em #050708;
+  white-space: nowrap;
+}
+.native-title-submenu .source-localized-label { font-size: clamp(.68rem, 1.95cqw, 2.4rem); }
+.source-button-skin > .source-localized-sweep {
+  color: #130d02;
+  text-shadow: none;
+  background: #ff8a00;
+  clip-path: inset(0 100% 0 0);
+}
+.source-localized-sweep::after { content: attr(data-label); }
+.source-wipe-button[data-source-motion="over"] .source-localized-sweep {
+  clip-path: inset(0);
+  animation-name: source-title-label-in;
+}
+.source-wipe-button[data-source-motion="out"] .source-localized-sweep { animation-name: source-title-label-out; }
+.source-wipe-button[data-source-motion="press"] .source-localized-sweep {
+  background: #ffc166;
+  clip-path: inset(0);
+}
+.source-wipe-button:disabled .source-localized-label { opacity: .43; }
+
+@keyframes source-title-label-in {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes source-title-label-out {
+  from { clip-path: inset(0); }
+  to { clip-path: inset(0 0 0 100%); }
+}
+
+dialog.tavern-archive {
+  isolation: isolate;
+  width: min(calc(100% - 2rem), 68rem);
+  max-height: 86dvh;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid #73797c;
+  border-radius: 0;
+  background: #0b0f17;
+  overflow: hidden;
+}
+dialog.tavern-archive::backdrop { background: #090b11eb; }
+.tavern-archive[open] { display: flex; flex-direction: column; }
+.tavern-archive-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.tavern-archive .dialog-heading { padding-bottom: .75rem; border-bottom: 1px solid #c77a23; }
+.tavern-archive .dialog-heading h2 { font-size: clamp(1.3rem, 3vw, 2rem); }
+.tavern-archive .dialog-heading button { font-size: .9rem; border: 1px solid #7b7265; }
+.tavern-archive #tavern-archive-status { margin: .75rem 0 0; color: #ffcb88; }
+.tavern-archive #tavern-archive-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .7rem;
+  min-height: 0;
+  margin: .8rem 0 0;
+  padding: .3rem;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tavern-archive-slot {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: .45em;
+  min-height: 5.4rem;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #73797c;
+  border-radius: 0;
+  padding: .65rem .8rem;
+  text-align: left;
+  background: #171c24e8;
+}
+.tavern-archive-slot strong { color: #ffb252; font-size: .97rem; }
+.tavern-archive-slot:hover:not(:disabled) { border-color: #ffb252; background: #28251feb; }
+.tavern-archive-slot:focus-visible { outline-offset: 1px; }
+.tavern-archive-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: .91rem;
+}
+@media (max-width: 600px) {
+  .tavern-archive #tavern-archive-list { grid-template-columns: minmax(0, 1fr); }
+}

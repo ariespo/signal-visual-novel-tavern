@@ -1,6 +1,6 @@
 ```html
 <body>
   <div data-signal-vn data-vn-media-base="http://127.0.0.1:47842/"><p role="status">正在载入回声调度室…</p></div>
-  <script type="module" src="https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.4.2/tavern-entry.mjs"></script>
+  <script type="module" src="https://cdn.jsdelivr.net/gh/ariespo/signal-visual-novel-tavern@v0.5.0/tavern-entry.mjs"></script>
 </body>
 ```

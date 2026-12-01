@@ -32,7 +32,9 @@ export function findPlayableTavernFloor(source) {
     const messageId = reply.message_id;
     if (!Number.isSafeInteger(messageId) || messageId < 0 || (latest && messageId <= latest.messageId)) continue;
     const text = floorText(reply.message, true);
-    if (text) latest = { messageId, text };
+    if (text && text.split('\n').some(line => !/^(?:场景|音乐)\s*\|/u.test(line))) {
+      latest = { messageId, text };
+    }
   }
   return latest;
 }

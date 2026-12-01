@@ -99,30 +99,36 @@ export function mountWipeButton(button, { confirmation = false, textImage } = {}
   if (!layout) return null;
   const [width, height, x, y] = layout.frame;
   const [normalWidth, normalHeight, normalX, normalY] = layout.normal ?? layout.frame;
+  const label = button.getAttribute('aria-label') || button.textContent.trim();
+  button.setAttribute('aria-label', label);
   const skin = document.createElement('span');
   skin.className = 'source-button-skin';
   skin.setAttribute('aria-hidden', 'true');
   skin.style.aspectRatio = normalWidth + '/' + normalHeight;
   const selected = document.createElement('span');
   selected.className = 'source-button-wipe';
-  Object.assign(selected.style, {
-    left: (normalX - x) / normalWidth * 100 + '%',
-    top: (normalY - y) / normalHeight * 100 + '%',
-    width: width / normalWidth * 100 + '%',
-    height: height / normalHeight * 100 + '%',
-    backgroundImage: 'url("' + layout.sheet + '")',
-  });
   selected.style.setProperty('--wipe-frames-in', layout.enter);
   selected.style.setProperty('--wipe-frames-out', layout.exit);
   selected.style.setProperty('--wipe-enter-end', layout.enter / 14 * 100 + '%');
   selected.style.setProperty('--wipe-in-time', layout.enter / .06 + 'ms');
   selected.style.setProperty('--wipe-out-time', layout.exit / .06 + 'ms');
   if (confirmation) {
+    Object.assign(selected.style, {
+      left: (normalX - x) / normalWidth * 100 + '%',
+      top: (normalY - y) / normalHeight * 100 + '%',
+      width: width / normalWidth * 100 + '%',
+      height: height / normalHeight * 100 + '%',
+      backgroundImage: 'url("' + layout.sheet + '")',
+    });
     skin.append(selected, image(textImage, 'source-confirm-label'));
   } else {
-    skin.append(image(layout.image, 'source-button-normal'));
-    if (layout.press) skin.append(image(layout.press, 'source-button-press'));
-    skin.append(selected);
+    // The menu's original sprite sheets contain English letterforms.
+    const normal = document.createElement('span');
+    normal.className = 'source-localized-label';
+    normal.textContent = label;
+    selected.classList.add('source-localized-label', 'source-localized-sweep');
+    selected.dataset.label = label;
+    skin.append(normal, selected);
   }
   button.classList.add('source-wipe-button');
   button.replaceChildren(skin);

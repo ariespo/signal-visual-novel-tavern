@@ -151,6 +151,13 @@ test('selects the newest visible assistant floor by message ID', () => {
   ]), { messageId: 7, text: '场景|设备室\nKURISU|灯亮了。' });
 });
 
+test('keeps the latest playable scene when a newer reply only sets background and music', () => {
+  assert.deepEqual(findPlayableTavernFloor([
+    { message_id: 0, role: 'assistant', message: '<VNPlay>\n旁白|第一轮。\n</VNPlay>' },
+    { message_id: 2, role: 'assistant', message: '<VNPlay>\n场景|设备室\n音乐|无\n</VNPlay>' },
+  ]), { messageId: 0, text: '旁白|第一轮。' });
+});
+
 test('selects a complete VNPlay block with an unlisted actor', () => {
   assert.deepEqual(findPlayableTavernFloor([
     { message_id: 0, role: 'assistant', message: '<VNPlay title="等待 > 收到">\n值班员|收到。\n</VNPlay>\n旁白|块外内容。' },

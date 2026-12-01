@@ -23,6 +23,7 @@ import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
 import { isTavernFloor, readTavernFloor, readTavernState } from './tavern-floor.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
+import { createTavernArchive } from './tavern-archive.mjs';
 
 const $ = (id) => document.getElementById(id);
 const title = $('title');
@@ -46,8 +47,12 @@ const inTavern = isTavernFloor();
 const fullscreenTavern = inTavern && document.querySelector('[data-signal-vn]')?.dataset.vnMode === 'fullscreen';
 const tavernReply = fullscreenTavern && typeof window.sendSignalVnMessage === 'function'
   ? createTavernReply({ choices, send: text => window.sendSignalVnMessage(text) }) : null;
+const tavernArchive = fullscreenTavern && typeof window.branchSignalVnChat === 'function'
+  ? createTavernArchive({ onSelect: confirmTavernBranch }) : null;
 let currentFloor = readTavernFloor();
 let gameVisible = true;
+let tavernStarted = false;
+let branchPending = false;
 
 function floorStorageKey(floor) {
   if (!inTavern) return 'signal-visual-novel/public/v1/';
@@ -367,7 +372,9 @@ function notice(message) {
 function refreshSaveButtons() {
   const hasManual = saves.manual.some(Boolean);
   const hasQuick = saves.quick.some(Boolean);
-  $('continue').disabled = !hasManual && !hasQuick;
+  $('continue').disabled = fullscreenTavern
+    ? !tavernArchive || branchPending || (window.getSignalVnLatestMessageId?.() ?? -1) < 2
+    : !hasManual && !hasQuick;
   $('continue-load').disabled = $('load').disabled = !hasManual;
   $('continue-quick').disabled = $('quick-load').disabled = !hasQuick;
 }
@@ -590,6 +597,7 @@ function showStory(snapshot = null, playSeconds = 0) {
   hudHidden = false;
   priorPlaySeconds = playSeconds || 0;
   resumedAt = performance.now();
+  if (fullscreenTavern) tavernStarted = true;
   title.hidden = true;
   storyScreen.hidden = false;
   refreshSettings();
@@ -602,10 +610,12 @@ async function startNewStory() {
   const start = $('new-game');
   if (start.hasAttribute('aria-busy')) return;
   start.setAttribute('aria-busy', 'true');
+  window.refreshSignalVnFloor?.();
   const loaded = await loadFloorStory();
   start.removeAttribute('aria-busy');
   if (title.hidden || currentDialog()) return;
   if (inTavern && !loaded) {
+    if (fullscreenTavern) waitForFirstTavernReply();
     notice('这个楼层没有可播放的演出文本');
     return;
   }
@@ -628,9 +638,16 @@ function showTitle() {
   prepareVoice(null);
   presentation.render({}, { cue: ++stageCue });
   title.hidden = false;
-  tavernReply?.show({ target: title });
+  tavernStarted = false;
+  tavernReply?.hide();
   refreshSettings();
   $('new-game').focus();
+}
+
+function waitForFirstTavernReply() {
+  if (!storyScreen.hidden) showTitle();
+  tavernStarted = true;
+  tavernReply?.show({ target: title });
 }
 
 function useButton(id, action) {
@@ -690,6 +707,51 @@ function showArchive(kind) {
   const parent = currentDialog();
   archive.render(kind, kind === 'quick' ? saves.quick : saves.manual);
   openDialog($(kind + '-dialog'), parent);
+}
+
+function showTavernArchive() {
+  const index = window.getSignalVnArchive?.();
+  if (!tavernArchive || !index?.chatId || index.latestMessageId < 2) {
+    refreshSaveButtons();
+    return;
+  }
+  tavernArchive.render(index);
+  tavernArchive.setError('');
+  openDialog(tavernArchive.dialog);
+}
+
+function confirmTavernBranch(entry) {
+  if (branchPending || currentDialog() !== tavernArchive.dialog) return;
+  askConfirmation('确认从该时间线继续游戏吗？', () => enterTavernBranch(entry), tavernArchive.dialog);
+}
+
+async function enterTavernBranch({ chatId, messageId, text }) {
+  if (branchPending) return;
+  branchPending = true;
+  tavernStarted = false;
+  tavernArchive.setBusy(true);
+  refreshSaveButtons();
+  openDialog(tavernArchive.dialog);
+  try {
+    const { newChatId } = await window.branchSignalVnChat(chatId, messageId, text);
+    if (window.getSignalVnChatId?.() !== newChatId) throw new Error('当前聊天已切换，请重新选择楼层。');
+    const selected = readTavernFloor();
+    if (selected?.messageId === messageId && installFloorStory(selected.text)) {
+      showStory();
+    } else {
+      showTitle();
+      waitForFirstTavernReply();
+      notice('已进入新分支。该楼层没有可播放的演出文本。');
+    }
+  } catch (error) {
+    const index = window.getSignalVnArchive?.();
+    if (index) tavernArchive.render(index);
+    tavernArchive.setError(error?.message || '无法创建聊天分支，请重试。');
+  } finally {
+    branchPending = false;
+    tavernArchive.setBusy(false);
+    refreshSaveButtons();
+  }
 }
 
 async function selectSaveSlot(kind, index) {
@@ -778,7 +840,7 @@ const archive = initNativeArchivePages({
 archive.catalogButton.addEventListener('click', () => openDialog($('catalog-dialog'), libraryDialog));
 
 useButton('new-game', startNewStory);
-useButton('continue', () => openDialog($('continue-dialog')));
+useButton('continue', () => fullscreenTavern ? showTavernArchive() : openDialog($('continue-dialog')));
 useButton('continue-load', () => showArchive('load'));
 useButton('continue-quick', () => showArchive('quick'));
 useButton('title-extra', () => openDialog($('extra-menu-dialog')));
@@ -1031,6 +1093,7 @@ if (inTavern) {
       if (replyChatId !== nextChatId) {
         replyChatId = nextChatId;
         tavernReply?.resetDraft();
+        if (!branchPending) showTitle();
       }
       if (event?.detail?.reset || displayedFloor === undefined ||
           displayedFloor?.messageId !== next?.messageId || displayedFloor?.text !== next?.text) {
@@ -1042,17 +1105,19 @@ if (inTavern) {
         saves = createSaveSlots(read('saveArchive', null), read('save', null), read('quickSave', null));
         floorStory = null;
         installFloorStory(next?.text);
-        refreshSaveButtons();
-        if (floorStory) showStory();
-        else if (!storyScreen.hidden) showTitle();
-        else tavernReply?.show({ target: title });
+        if (tavernStarted && !branchPending) {
+          if (floorStory) showStory();
+          else waitForFirstTavernReply();
+        }
       }
+      refreshSaveButtons();
       refreshTavernStatus();
     }
 
     tavernReply?.setBusy(window.isSignalVnMessageBusy?.() === true);
     addEventListener('signal-vn-submit-state', event => tavernReply?.setBusy(event.detail?.busy === true));
     addEventListener('signal-vn-floor-change', refreshFullscreen);
+    addEventListener('signal-vn-open-title', showTitle);
     addEventListener('signal-vn-visibility', event => {
       gameVisible = event.detail?.visible !== false;
       if (!gameVisible) {

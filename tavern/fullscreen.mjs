@@ -1,4 +1,5 @@
 import { findPlayableTavernFloor } from '../game/tavern-floor.mjs';
+import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
@@ -147,6 +148,10 @@ const gameDocument = `<!doctype html>
       window.getCurrentMessageId = bridge.getCurrentMessageId;
       window.getChatMessages = bridge.getChatMessages;
       window.getSignalVnChatId = bridge.getChatId;
+      window.getSignalVnLatestMessageId = bridge.getLatestMessageId;
+      window.getSignalVnArchive = bridge.getArchive;
+      window.refreshSignalVnFloor = bridge.refreshFloor;
+      window.branchSignalVnChat = bridge.branchChat;
       window.sendSignalVnMessage = bridge.sendUserMessage;
       window.isSignalVnMessageBusy = bridge.isMessageBusy;
       window.Mvu = { getMvuData: bridge.getMvuData };
@@ -177,6 +182,15 @@ function getGenerate() {
   if (context?.onlineStatus === 'no_connection') throw new Error('请先在酒馆连接生成服务。');
   if (typeof context?.generate === 'function') return () => context.generate('normal', { automatic_trigger: true });
   if (typeof triggerSlash === 'function') return () => triggerSlash('/trigger await=true');
+}
+
+async function runNativeSlash(command) {
+  if (typeof triggerSlash === 'function') return triggerSlash(command);
+  const context = globalThis.SillyTavern;
+  if (typeof context?.executeSlashCommandsWithOptions === 'function') {
+    return (await context.executeSlashCommandsWithOptions(command))?.pipe;
+  }
+  throw new Error('酒馆未提供原生聊天分支命令。');
 }
 
 function maskElement(node, attribute) {
@@ -297,6 +311,9 @@ function mountGame() {
       ? message => createChatMessages([{ role: 'user', message }]) : null,
     getGenerate,
   });
+  const hostArchive = createHostArchive({
+    getChatId, getLastMessageId, getChatMessages, isBusy: hostInput.isBusy, runSlash: runNativeSlash,
+  });
 
   const resizeObserver = new host.ResizeObserver(scheduleLayout);
   const hostObserver = new host.MutationObserver(() => {
@@ -313,9 +330,21 @@ function mountGame() {
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
     getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.text }] : [],
     getChatId: () => activeChatId,
-    isMessageBusy: hostInput.isBusy,
+    getLatestMessageId: hostArchive.getLatestMessageId,
+    getArchive: hostArchive.getArchive,
+    refreshFloor: syncFloorNow,
+    branchChat: async (expectedChatId, messageId, expectedText) => {
+      if (disposed || panel.hidden || pendingReset || getChatId() !== activeChatId) {
+        throw new Error('当前游戏会话不可用。');
+      }
+      const branch = await hostArchive.branch(expectedChatId, messageId, expectedText);
+      syncFloorNow();
+      return branch;
+    },
+    isMessageBusy: () => hostInput.isBusy() || hostArchive.isBranching(),
     sendUserMessage: async text => {
       if (panel.hidden || pendingReset || getChatId() !== activeChatId) throw new Error('当前游戏会话不可用。');
+      if (hostArchive.isBranching()) throw new Error('正在创建时间线分支。');
       return hostInput.send(text);
     },
     getMvuData: ({ type, message_id } = {}) => {
@@ -423,6 +452,12 @@ function mountGame() {
     if (!disposed && !dirtyFloor) dirtyFloor = host.requestAnimationFrame(syncFloor);
   }
 
+  function syncFloorNow() {
+    if (disposed) return;
+    if (dirtyFloor) host.cancelAnimationFrame(dirtyFloor);
+    syncFloor();
+  }
+
   function chatChanged(id) {
     const current = getCharacterId();
     if (characterId !== null && current !== null && characterId !== current) {
@@ -481,7 +516,10 @@ function mountGame() {
 
   const { signal } = layoutEvents;
   close.addEventListener('click', () => setView('chat'), { signal });
-  open.addEventListener('click', () => setView('game'), { signal });
+  open.addEventListener('click', () => {
+    tellGame('signal-vn-open-title');
+    setView('game');
+  }, { signal });
   hideLauncher.addEventListener('click', () => setView('chat'), { signal });
   revealLauncher.addEventListener('click', () => setView('launcher'), { signal });
   cover.addEventListener('load', () => { cover.hidden = false; }, { signal });
@@ -503,7 +541,8 @@ function mountGame() {
   ownerWindow.addEventListener('pagehide', dispose, { signal });
   hostObserver.observe(doc.body, { childList: true, subtree: true, attributeFilter: ['data-generating'] });
   const events = globalThis.tavern_events ?? {};
-  for (const name of [events.MESSAGE_RECEIVED, events.CHARACTER_MESSAGE_RENDERED, events.MESSAGE_SWIPED,
+  for (const name of [events.MESSAGE_RECEIVED, events.MESSAGE_SENT, events.USER_MESSAGE_RENDERED,
+    events.CHARACTER_MESSAGE_RENDERED, events.MESSAGE_SWIPED,
     events.MESSAGE_UPDATED, events.MESSAGE_EDITED, events.MESSAGE_DELETED, events.GENERATION_ENDED,
     events.CHARACTER_FIRST_MESSAGE_SELECTED]) {
     subscribe(name, scheduleFloor);

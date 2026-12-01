@@ -5,8 +5,8 @@
       <div class="title-content">
         <h1 id="game-title">回声调度室</h1>
         <nav class="title-menu" aria-label="主菜单">
-          <button id="new-game" type="button" aria-label="开始故事">开始故事</button>
-          <button id="continue" type="button" aria-label="继续游戏" aria-haspopup="dialog" disabled>继续游戏</button>
+          <button id="new-game" type="button" aria-label="开始游戏">开始游戏</button>
+          <button id="continue" type="button" aria-label="读取游戏" aria-haspopup="dialog" disabled>读取游戏</button>
           <button id="title-extra" type="button" aria-label="鉴赏" aria-haspopup="dialog">鉴赏</button>
           <button id="title-settings" type="button" aria-label="设置" aria-haspopup="dialog">设置</button>
           <button id="title-help" type="button" aria-label="帮助" aria-haspopup="dialog">帮助</button>
@@ -42,8 +42,17 @@
     </section>
   </main>
 
+  <dialog id="tavern-archive-dialog" class="tavern-archive" data-cover-stage aria-labelledby="tavern-archive-heading">
+    <div class="dialog-heading">
+      <h2 id="tavern-archive-heading">读取游戏</h2>
+      <form method="dialog"><button type="submit" aria-label="关闭读取游戏">返回</button></form>
+    </div>
+    <p id="tavern-archive-status" role="status" hidden></p>
+    <ol id="tavern-archive-list" aria-label="AI 消息楼层"></ol>
+  </dialog>
+
   <dialog id="continue-dialog" aria-labelledby="continue-heading">
-    <div class="dialog-heading"><h2 id="continue-heading">继续游戏</h2><form method="dialog"><button type="submit" aria-label="关闭继续游戏">×</button></form></div>
+    <div class="dialog-heading"><h2 id="continue-heading">读取游戏</h2><form method="dialog"><button type="submit" aria-label="关闭读取游戏">×</button></form></div>
     <div class="dialog-actions">
       <button id="continue-load" type="button" disabled>读取存档</button>
       <button id="continue-quick" type="button" disabled>快速读档</button>
