@@ -5,7 +5,7 @@ const vnPlayStart = /<VNPlay(?=[\s>])/i;
 const vnPlayBlock = /<VNPlay(?=[\s>])(?:[^<>"']|"[^"]*"|'[^']*')*>([\s\S]*?)<\/VNPlay\s*>/i;
 const openingFloorFence = /^`{3,}(?:text|txt|plaintext)?[ \t]*\r?\n[ \t]*/iu;
 const plainFloorNames = new Set([
-  '场景', '音乐', '旁白', '冈部伦太郎', '岡部倫太郎', '冈伦', 'オカリン',
+  '场景', '音乐', '旁白', '选项', '冈部伦太郎', '岡部倫太郎', '冈伦', 'オカリン',
   ...floorOptions({ characters: new Map() }).roles.keys(),
 ].map(name => name.toLowerCase()));
 

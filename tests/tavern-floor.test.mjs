@@ -225,3 +225,41 @@ test('keeps the research rooftop and omits unused scene names from the Delta flo
   assert.equal(graph['floor-1'].scene, 'roof-night');
   assert.deepEqual(warnings.map(warning => warning.message), removed.map(name => `无法识别场景：${name}`));
 });
+
+test('attaches reply options to the last dialogue without turning them into local branches', (t) => {
+  mockFloor(t, [
+    '<VNPlay>', '旁白|楼梯上传来脚步声。', '牧濑红莉栖|我们去哪？',
+    '选项 | 上天台看看', '选项|照着标记 A|B 去找', '</VNPlay>',
+    '<UpdateVariable>选项|内部变量</UpdateVariable>',
+  ].join('\n'));
+  const { graph, warnings } = compileFloorScript(readTavernFloor().text, floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(Object.keys(graph), ['floor-1', 'floor-2']);
+  assert.equal(graph['floor-1'].next, 'floor-2');
+  assert.equal(graph['floor-1'].replyOptions, undefined);
+  assert.equal(graph['floor-2'].ending, true);
+  assert.equal(graph['floor-2'].choices, undefined);
+  assert.deepEqual(graph['floor-2'].replyOptions, ['上天台看看', '照着标记 A|B 去找']);
+});
+
+test('recognizes option-only floors and renders a terminal reply without dialogue', () => {
+  const replies = [{ message_id: 8, role: 'assistant', message: '选项|返回研究所\n选项|先打电话' }];
+  const floor = findPlayableTavernFloor(replies);
+  assert.deepEqual(floor, { messageId: 8, text: replies[0].message });
+
+  const { graph, warnings } = compileFloorScript('场景|设备室\n' + floor.text, floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(graph, { 'floor-1': {
+    text: '', scene: 'workshop', music: '', actors: [], replyOptions: ['返回研究所', '先打电话'], ending: true,
+  } });
+});
+
+test('does not turn misplaced or empty reply options into dialogue', () => {
+  const { graph, warnings } = compileFloorScript([
+    '选项|这项太早了', '旁白|楼梯上传来脚步声。', '选项|  ', '选项|  仔细听  ',
+  ].join('\n'), floorOptions({ characters: new Map() }));
+  assert.deepEqual(Object.keys(graph), ['floor-1']);
+  assert.equal(graph['floor-1'].text, '楼梯上传来脚步声。');
+  assert.deepEqual(graph['floor-1'].replyOptions, ['仔细听']);
+  assert.deepEqual(warnings.map(warning => warning.line), [1, 3]);
+});

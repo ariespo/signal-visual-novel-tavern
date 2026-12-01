@@ -1,4 +1,5 @@
 import { findPlayableTavernFloor } from '../game/tavern-floor.mjs';
+import { createHostInput } from './host-input.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
 const LAUNCHER_ID = 'signal-vn-launcher';
@@ -6,6 +7,7 @@ const OPEN_ID = 'signal-vn-open';
 const HIDE_LAUNCHER_ID = 'signal-vn-hide-launcher';
 const REVEAL_LAUNCHER_ID = 'signal-vn-reveal-launcher';
 const CHAT_MASK = 'data-signal-vn-muted';
+const COMPOSER_MASK = 'data-signal-vn-composer-hidden';
 const disposeKey = Symbol.for('signal-vn.fullscreen.dispose');
 const mediaBase = 'http://127.0.0.1:47842/';
 const launcherTitle = '开启比翼恋理的世界线';
@@ -17,6 +19,7 @@ const css = `
     opacity: 0 !important;
     pointer-events: none !important;
   }
+  [${COMPOSER_MASK}] { display: none !important; }
   #${PANEL_ID} {
     position: fixed;
     inset: var(--signal-vn-top, 0px) 0 var(--signal-vn-bottom, 0px);
@@ -144,6 +147,8 @@ const gameDocument = `<!doctype html>
       window.getCurrentMessageId = bridge.getCurrentMessageId;
       window.getChatMessages = bridge.getChatMessages;
       window.getSignalVnChatId = bridge.getChatId;
+      window.sendSignalVnMessage = bridge.sendUserMessage;
+      window.isSignalVnMessageBusy = bridge.isMessageBusy;
       window.Mvu = { getMvuData: bridge.getMvuData };
     })();
   <\/script>
@@ -165,6 +170,28 @@ function getChatId() {
 function getCharacterId() {
   const id = globalThis.SillyTavern?.characterId;
   return id != null ? String(id) : null;
+}
+
+function getGenerate() {
+  const context = globalThis.SillyTavern;
+  if (context?.onlineStatus === 'no_connection') throw new Error('请先在酒馆连接生成服务。');
+  if (typeof context?.generate === 'function') return () => context.generate('normal', { automatic_trigger: true });
+  if (typeof triggerSlash === 'function') return () => triggerSlash('/trigger await=true');
+}
+
+function maskElement(node, attribute) {
+  const inert = node.inert;
+  const attributes = [[attribute, node.getAttribute(attribute)], ['aria-hidden', node.getAttribute('aria-hidden')]];
+  node.setAttribute(attribute, '');
+  node.setAttribute('aria-hidden', 'true');
+  node.inert = true;
+  return () => {
+    node.inert = inert;
+    for (const [name, value] of attributes) {
+      if (value === null) node.removeAttribute(name);
+      else node.setAttribute(name, value);
+    }
+  };
 }
 
 function latestFloor() {
@@ -252,12 +279,24 @@ function mountGame() {
   let composer;
   let nav;
   let restoreMask;
+  let restoreComposerMask;
+  let nativeFocus;
   let disposed = false;
   let view = 'launcher';
   let dirtyLayout = 0;
   let dirtyFloor = 0;
   let pendingReset = false;
   let mvuReadTimeout = 0;
+
+  const hostInput = createHostInput({
+    getChatId,
+    getTextarea: () => doc.querySelector('#send_textarea'),
+    isHostBusy: () => doc.body.dataset.generating === 'true',
+    onBusy: busy => tellGame('signal-vn-submit-state', { busy }),
+    append: typeof createChatMessages === 'function'
+      ? message => createChatMessages([{ role: 'user', message }]) : null,
+    getGenerate,
+  });
 
   const resizeObserver = new host.ResizeObserver(scheduleLayout);
   const hostObserver = new host.MutationObserver(() => {
@@ -266,6 +305,7 @@ function mountGame() {
     } else if (!chat?.isConnected || !composer?.isConnected || !nav?.isConnected) {
       scheduleLayout();
     }
+    hostInput.refreshBusy();
   });
   panel[disposeKey] = dispose;
 
@@ -273,6 +313,11 @@ function mountGame() {
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
     getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.text }] : [],
     getChatId: () => activeChatId,
+    isMessageBusy: hostInput.isBusy,
+    sendUserMessage: async text => {
+      if (panel.hidden || pendingReset || getChatId() !== activeChatId) throw new Error('当前游戏会话不可用。');
+      return hostInput.send(text);
+    },
     getMvuData: ({ type, message_id } = {}) => {
       if (type !== 'message' || !snapshot || message_id !== snapshot.messageId) return null;
       try {
@@ -291,36 +336,24 @@ function mountGame() {
     }
   }
 
-  function maskChat() {
-    if (!chat || restoreMask) return;
-    const keepInert = chat.inert;
-    const keepAria = chat.getAttribute('aria-hidden');
-    const keepMask = chat.getAttribute(CHAT_MASK);
-    const node = chat;
-    node.setAttribute(CHAT_MASK, '');
-    node.setAttribute('aria-hidden', 'true');
-    node.inert = true;
-    restoreMask = () => {
-      node.inert = keepInert;
-      for (const [name, value] of [[CHAT_MASK, keepMask], ['aria-hidden', keepAria]]) {
-        if (value === null) node.removeAttribute(name);
-        else node.setAttribute(name, value);
-      }
-      restoreMask = null;
-    };
-  }
-
   function syncLayout() {
     dirtyLayout = 0;
     const nextChat = doc.querySelector('#chat');
-    const forms = [...doc.querySelectorAll('#form_sheld, #send_form')];
-    const nextComposer = forms.find(node => node.getBoundingClientRect().height) ?? forms[0];
+    const textarea = doc.querySelector('#send_textarea');
+    const nextComposer = textarea?.closest('#form_sheld') ?? textarea?.closest('#send_form')
+      ?? doc.querySelector('#form_sheld, #send_form');
     const headers = [...doc.querySelectorAll('#top-bar, #top-settings-holder')];
     const nextNav = headers.reduce((lowest, node) =>
       node.getBoundingClientRect().bottom > (lowest?.getBoundingClientRect().bottom ?? 0) ? node : lowest, headers[0]);
     if (nextChat !== chat) {
       restoreMask?.();
+      restoreMask = null;
       chat = nextChat;
+    }
+    if (nextComposer !== composer) {
+      restoreComposerMask?.();
+      restoreComposerMask = null;
+      nativeFocus = null;
     }
     if (nextComposer !== composer || nextNav !== nav) {
       resizeObserver.disconnect();
@@ -330,16 +363,13 @@ function mountGame() {
       if (nav) resizeObserver.observe(nav);
     }
 
-    // End the overlay above the native composer, including when it grows to multiple lines.
     const navRect = nav?.getBoundingClientRect();
-    const composerRect = composer?.getBoundingClientRect();
     const viewportTop = host.visualViewport?.offsetTop ?? 0;
     const viewportBottom = viewportTop + (host.visualViewport?.height ?? host.innerHeight);
     const top = Math.max(viewportTop, navRect?.height ? navRect.bottom : chat?.getBoundingClientRect().top ?? 0);
-    const panelBottom = Math.min(viewportBottom, composerRect?.top ?? viewportBottom);
-    const bottom = Math.max(0, host.innerHeight - panelBottom);
-    const availableHeight = panelBottom - top;
-    const room = Boolean(chat && composerRect?.height && composerRect.top < viewportBottom && availableHeight >= 72);
+    const bottom = Math.max(0, host.innerHeight - viewportBottom);
+    const availableHeight = viewportBottom - top;
+    const room = Boolean(chat && composer && availableHeight > 0);
     const wasVisible = !panel.hidden;
     panel.style.setProperty('--signal-vn-top', `${top}px`);
     panel.style.setProperty('--signal-vn-bottom', `${bottom}px`);
@@ -351,8 +381,17 @@ function mountGame() {
     panel.hidden = view !== 'game' || !room;
     launcher.hidden = view !== 'launcher' || !room || availableHeight < 104;
     revealLauncher.hidden = view !== 'chat' || !room;
-    if (panel.hidden && launcher.hidden) restoreMask?.();
-    else maskChat();
+    if (panel.hidden && launcher.hidden) {
+      restoreMask?.();
+      restoreComposerMask?.();
+      restoreMask = restoreComposerMask = null;
+    } else {
+      restoreMask ??= maskElement(chat, CHAT_MASK);
+      if (!restoreComposerMask) {
+        if (composer.contains(doc.activeElement)) nativeFocus = doc.activeElement;
+        restoreComposerMask = maskElement(composer, COMPOSER_MASK);
+      }
+    }
     if (wasVisible !== !panel.hidden) tellGame('signal-vn-visibility', { visible: !panel.hidden });
   }
 
@@ -364,8 +403,10 @@ function mountGame() {
     view = nextView;
     if (dirtyLayout) host.cancelAnimationFrame(dirtyLayout);
     syncLayout();
-    const button = view === 'game' ? close : view === 'launcher' ? open : revealLauncher;
-    if (!button.closest('[hidden]')) button.focus({ preventScroll: true });
+    const focus = view === 'game' ? close : view === 'launcher' ? open
+      : nativeFocus?.isConnected && !nativeFocus.closest('[inert], [hidden]') ? nativeFocus : revealLauncher;
+    if (!focus.closest('[hidden]')) focus.focus({ preventScroll: true });
+    if (view === 'chat') nativeFocus = null;
   }
 
   function syncFloor() {
@@ -388,7 +429,11 @@ function mountGame() {
       dispose();
       return;
     }
-    if (typeof id === 'string' && id) activeChatId = id;
+    const nextId = typeof id === 'string' && id ? id : getChatId();
+    if (nextId !== activeChatId) {
+      if (nextId !== null) activeChatId = nextId;
+      hostInput.chatChanged();
+    }
     pendingReset = true;
     scheduleFloor();
     scheduleLayout();
@@ -423,8 +468,10 @@ function mountGame() {
     if (dirtyFloor) host.cancelAnimationFrame(dirtyFloor);
     hostObserver.disconnect();
     resizeObserver.disconnect();
+    hostInput.dispose();
     tellGame('signal-vn-visibility', { visible: false });
     restoreMask?.();
+    restoreComposerMask?.();
     panel.remove();
     launcher.remove();
     revealLauncher.remove();
@@ -442,6 +489,7 @@ function mountGame() {
   frame.addEventListener('load', () => {
     scheduleFloor();
     tellGame('signal-vn-visibility', { visible: !panel.hidden });
+    hostInput.refreshBusy(true);
   }, { signal });
   doc.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented && (!panel.hidden || !launcher.hidden)
@@ -453,7 +501,7 @@ function mountGame() {
   host.visualViewport?.addEventListener('resize', scheduleLayout, { signal });
   host.visualViewport?.addEventListener('scroll', scheduleLayout, { signal });
   ownerWindow.addEventListener('pagehide', dispose, { signal });
-  hostObserver.observe(doc.body, { childList: true, subtree: true });
+  hostObserver.observe(doc.body, { childList: true, subtree: true, attributeFilter: ['data-generating'] });
   const events = globalThis.tavern_events ?? {};
   for (const name of [events.MESSAGE_RECEIVED, events.CHARACTER_MESSAGE_RENDERED, events.MESSAGE_SWIPED,
     events.MESSAGE_UPDATED, events.MESSAGE_EDITED, events.MESSAGE_DELETED, events.GENERATION_ENDED,
@@ -461,6 +509,9 @@ function mountGame() {
     subscribe(name, scheduleFloor);
   }
   subscribe(events.CHAT_CHANGED, chatChanged);
+  for (const name of [events.GENERATION_STARTED, events.GENERATION_STOPPED, events.GENERATION_ENDED]) {
+    subscribe(name, () => hostInput.refreshBusy());
+  }
   if (globalThis.Mvu) attachMvu();
   else if (typeof waitGlobalInitialized === 'function') {
     Promise.resolve(waitGlobalInitialized('Mvu')).then(attachMvu, () => {});

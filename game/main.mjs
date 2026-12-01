@@ -22,6 +22,7 @@ import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
 import { isTavernFloor, readTavernFloor, readTavernState } from './tavern-floor.mjs';
+import { createTavernReply } from './tavern-reply.mjs';
 
 const $ = (id) => document.getElementById(id);
 const title = $('title');
@@ -43,6 +44,8 @@ const dialogueHud = mountSourceDialogueHud({
 
 const inTavern = isTavernFloor();
 const fullscreenTavern = inTavern && document.querySelector('[data-signal-vn]')?.dataset.vnMode === 'fullscreen';
+const tavernReply = fullscreenTavern && typeof window.sendSignalVnMessage === 'function'
+  ? createTavernReply({ choices, send: text => window.sendSignalVnMessage(text) }) : null;
 let currentFloor = readTavernFloor();
 let gameVisible = true;
 
@@ -393,27 +396,54 @@ function scheduleMode() {
 
 function revealLine() {
   const node = activeStory[progress.id];
+  const replyReady = canReplyTo(node);
   clearInterval(textTimer);
   line.textContent = node.text;
   document.getElementById('spoken-dialogue').textContent = node.speaker ? node.speaker + '：' + node.text : node.text;
-  const endLabel = fullscreenTavern ? '等待下一条回复' : '返回标题';
+  const endLabel = replyReady ? '选择或输入下一步' : fullscreenTavern ? '等待下一条回复' : '返回标题';
   advanceButton.setAttribute('aria-label', node.ending ? endLabel : '继续对话');
-  marker.textContent = node.ending ? endLabel + (fullscreenTavern ? '' : ' ↵') : '';
+  marker.textContent = node.ending && !replyReady ? endLabel + (fullscreenTavern ? '' : ' ↵') : '';
   dialogueHud.update({
-    speaker: node.speaker, waiting: !node.choices, ending: Boolean(node.ending), visible: !hudHidden && node.hud?.visible !== false,
+    speaker: node.speaker, waiting: !node.choices && !replyReady, ending: Boolean(node.ending),
+    visible: !hudHidden && node.hud?.visible !== false && (!replyReady || Boolean(node.text)),
   });
   revealed = true;
   if (!seen.has(progress.id)) {
     seen.add(progress.id);
     write('seen', [...seen]);
   }
-  choices.hidden = !node.choices;
+  const hasReplyOptions = replyReady && Boolean(node.replyOptions?.length);
+  choices.hidden = !node.choices && !hasReplyOptions;
+  if (replyReady) tavernReply.show({ hasOptions: hasReplyOptions });
   if (!choices.hidden) {
     choices.dataset.choiceState = 'show';
+  }
+  if (!choices.hidden || replyReady) {
     advanceButton.tabIndex = -1;
     if (document.activeElement === advanceButton) advanceButton.blur();
   }
   scheduleMode();
+}
+
+function canReplyTo(node) {
+  return Boolean(tavernReply && activeStory === floorStory && node.ending);
+}
+
+function choiceButton(text) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'env-choice';
+  const artwork = document.createElement('span');
+  artwork.className = 'env-choice-art';
+  artwork.setAttribute('aria-hidden', 'true');
+  const glow = document.createElement('span');
+  glow.className = 'env-choice-glow';
+  artwork.append(glow);
+  const label = document.createElement('span');
+  label.className = 'env-choice-label';
+  label.textContent = text;
+  button.append(artwork, label);
+  return button;
 }
 
 async function renderLine(instant = false) {
@@ -425,6 +455,7 @@ async function renderLine(instant = false) {
   stopTextSpeech();
   const node = activeStory[progress.id];
   const cue = ++stageCue;
+  tavernReply?.hide();
   choices.hidden = true;
   revealed = false;
   if (mode === 'skip' && !canSkip(progress, seen, activeStory)) setMode('');
@@ -450,7 +481,8 @@ async function renderLine(instant = false) {
   speaker.textContent = node.speaker || '';
   speaker.hidden = !node.speaker;
   dialogueHud.update({
-    speaker: node.speaker, ending: Boolean(node.ending), visible: !hudHidden && node.hud?.visible !== false,
+    speaker: node.speaker, ending: Boolean(node.ending),
+    visible: !hudHidden && node.hud?.visible !== false && (!canReplyTo(node) || Boolean(node.text)),
     instant: instant || Boolean(node.hud?.instant),
   });
   line.textContent = '';
@@ -460,20 +492,8 @@ async function renderLine(instant = false) {
   delete choices.dataset.choiceState;
   choices.replaceChildren();
   for (const [index, choice] of (node.choices || []).entries()) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'env-choice';
+    const button = choiceButton(choice.label);
     if (seen.has(choice.next)) button.dataset.read = '';
-    const artwork = document.createElement('span');
-    artwork.className = 'env-choice-art';
-    artwork.setAttribute('aria-hidden', 'true');
-    const glow = document.createElement('span');
-    glow.className = 'env-choice-glow';
-    artwork.append(glow);
-    const label = document.createElement('span');
-    label.className = 'env-choice-label';
-    label.textContent = choice.label;
-    button.append(artwork, label);
     button.addEventListener('click', () => {
       if (choiceTimer) return;
       button.dataset.committed = '';
@@ -494,7 +514,14 @@ async function renderLine(instant = false) {
     });
     choices.append(button);
   }
-  if (instant || !settings.textSpeed || mode === 'skip' || mode === 'force-skip') {
+  if (canReplyTo(node)) {
+    for (const option of node.replyOptions ?? []) {
+      const button = choiceButton(option);
+      button.addEventListener('click', () => tavernReply.choose(option));
+      choices.append(button);
+    }
+  }
+  if (instant || !node.text || !settings.textSpeed || mode === 'skip' || mode === 'force-skip') {
     revealLine();
     return;
   }
@@ -515,7 +542,7 @@ function setDialogueHidden(hidden) {
   const node = activeStory[progress.id];
   dialogueHud.update({
     speaker: node.speaker, waiting: revealed && !node.choices && !node.ending,
-    ending: Boolean(node.ending), visible: !hidden && node.hud?.visible !== false,
+    ending: Boolean(node.ending), visible: !hidden && node.hud?.visible !== false && (!canReplyTo(node) || Boolean(node.text)),
   });
 }
 
@@ -556,7 +583,7 @@ function showStory(snapshot = null, playSeconds = 0) {
   storyScreen.hidden = false;
   refreshSettings();
   renderLine(Boolean(snapshot)).then(() => {
-    if (!storyScreen.hidden && !currentDialog() && choices.hidden) advanceButton.focus();
+    if (!storyScreen.hidden && !currentDialog() && choices.hidden && advanceButton.tabIndex >= 0) advanceButton.focus();
   });
 }
 
@@ -590,6 +617,7 @@ function showTitle() {
   prepareVoice(null);
   presentation.render({}, { cue: ++stageCue });
   title.hidden = false;
+  tavernReply?.show({ target: title });
   refreshSettings();
   $('new-game').focus();
 }
@@ -839,15 +867,15 @@ installInteractionAudio(document, { play: playSystemCue, unlock: unlockAudio });
 
 const stageSurface = storyScreen.querySelector('.story-stage');
 stageSurface.addEventListener('click', event => {
-  if (!currentDialog() && !event.target.closest('button, input, select, dialog')) step();
+  if (!currentDialog() && !tavernReply?.contains(event.target) && !event.target.closest('button, input, select, dialog')) step();
 });
 stageSurface.addEventListener('auxclick', event => {
-  if (event.button !== 1 || currentDialog()) return;
+  if (event.button !== 1 || currentDialog() || tavernReply?.contains(event.target)) return;
   event.preventDefault();
   $('phone').click();
 });
 stageSurface.addEventListener('wheel', event => {
-  if (event.ctrlKey || event.deltaY >= 0 || currentDialog()) return;
+  if (event.ctrlKey || event.deltaY >= 0 || currentDialog() || tavernReply?.contains(event.target)) return;
   event.preventDefault();
   $('history').click();
 }, { passive: false });
@@ -862,7 +890,7 @@ document.addEventListener('contextmenu', event => {
   if (dialog) {
     event.preventDefault();
     requestDialogBack(dialog);
-  } else if (!storyScreen.hidden && stageSurface.contains(event.target)) {
+  } else if (!storyScreen.hidden && stageSurface.contains(event.target) && !tavernReply?.contains(event.target)) {
     event.preventDefault();
     setDialogueHidden(!hudHidden);
   }
@@ -875,7 +903,8 @@ const storyKeys = {
 let forceSkipKey;
 let modeBeforeForce = '';
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || choiceTimer || storyScreen.hidden || currentDialog() || event.altKey || event.metaKey) return;
+  if (event.defaultPrevented || event.isComposing || choiceTimer || storyScreen.hidden || currentDialog() ||
+      event.altKey || event.metaKey || tavernReply?.contains(event.target)) return;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key === 'q' || key === 'Control') {
     if (!forceSkipKey && !choiceTimer) {
@@ -887,7 +916,8 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (event.ctrlKey) return;
-  if (!choices.hidden && !choices.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Tab'].includes(key)) {
+  if (!choices.hidden && !tavernReply?.contains(choices) && !choices.contains(event.target) &&
+      ['ArrowUp', 'ArrowDown', 'Tab'].includes(key)) {
     const options = [...choices.querySelectorAll('button:enabled')];
     options.at(key === 'ArrowUp' || event.shiftKey ? -1 : 0)?.focus();
     event.preventDefault();
@@ -926,8 +956,8 @@ window.addEventListener('blur', releaseForceSkip);
 function sendControllerInput(key, type) {
   const dialog = currentDialog();
   const preview = dialog?.querySelector('.archive-viewer:not([hidden])');
-  const scope = preview || dialog || (!title.hidden ? title.querySelector('.title-menu') : storyScreen);
-  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled')]
+  const scope = preview || dialog || (!title.hidden ? (tavernReply ? title : title.querySelector('.title-menu')) : storyScreen);
+  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled')]
     .filter(control => control.getClientRects().length && !control.closest('[inert]'));
   setSourceInput(document, 'gamepad');
   const control = targets.includes(document.activeElement) ? document.activeElement : null;
@@ -981,14 +1011,15 @@ if (inTavern) {
   }
 
   if (fullscreenTavern) {
-    const waiting = document.createElement('p');
-    waiting.className = 'tavern-vn-waiting';
-    waiting.textContent = '在酒馆输入框发送行动，AI 的演出回复会在这里播放。';
-    title.append(waiting);
-
     let displayedFloor = undefined;
+    let replyChatId = window.getSignalVnChatId?.();
     function refreshFullscreen(event) {
       const next = readTavernFloor();
+      const nextChatId = window.getSignalVnChatId?.();
+      if (replyChatId !== nextChatId) {
+        replyChatId = nextChatId;
+        tavernReply?.resetDraft();
+      }
       if (event?.detail?.reset || displayedFloor === undefined ||
           displayedFloor?.messageId !== next?.messageId || displayedFloor?.text !== next?.text) {
         currentFloor = displayedFloor = next;
@@ -998,14 +1029,17 @@ if (inTavern) {
         if (Array.isArray(savedSeen)) savedSeen.forEach(id => seen.add(id));
         saves = createSaveSlots(read('saveArchive', null), read('save', null), read('quickSave', null));
         floorStory = null;
-        waiting.hidden = installFloorStory(next?.text);
+        installFloorStory(next?.text);
         refreshSaveButtons();
         if (floorStory) showStory();
         else if (!storyScreen.hidden) showTitle();
+        else tavernReply?.show({ target: title });
       }
       refreshTavernStatus();
     }
 
+    tavernReply?.setBusy(window.isSignalVnMessageBusy?.() === true);
+    addEventListener('signal-vn-submit-state', event => tavernReply?.setBusy(event.detail?.busy === true));
     addEventListener('signal-vn-floor-change', refreshFullscreen);
     addEventListener('signal-vn-visibility', event => {
       gameVisible = event.detail?.visible !== false;

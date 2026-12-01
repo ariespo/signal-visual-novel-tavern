@@ -83,6 +83,7 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
   const warnings = [];
   const actorStates = new Map();
   const visible = new Map();
+  const replyOptions = [];
   let scene = '';
   let lastRenderedScene = '';
   let track = '';
@@ -100,6 +101,16 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
       warn('请使用“名称|内容”的楼层格式');
       continue;
     }
+
+    if (name === '选项') {
+      const label = fields.slice(1).join('|').trim();
+      if (label) replyOptions.push({ line: index + 1, label });
+      else warn('选项内容为空');
+      continue;
+    }
+
+    for (const { line } of replyOptions) warnings.push({ line, message: '请把选项放在楼层末尾' });
+    replyOptions.length = 0;
 
     if (name === '场景' || name === '音乐') {
       const value = fields[1].trim();
@@ -150,6 +161,13 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
     previous = node;
   }
 
+  if (replyOptions.length) {
+    if (!previous) {
+      previous = { text: '', scene, music: track, actors: [] };
+      graph['floor-1'] = previous;
+    }
+    previous.replyOptions = replyOptions.map(({ label }) => label);
+  }
   if (previous) previous.ending = true;
   return { graph, warnings };
 }
