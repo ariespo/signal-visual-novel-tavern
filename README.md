@@ -6,7 +6,7 @@
 
 1. 安装兼容当前酒馆版本的酒馆助手，并开启其「渲染器」。为当前角色卡创建一条作用域正则，命名「回声调度室 · 楼层播放器」。
 2. 查找内容复制 [find.txt](tavern/find.txt)，替换内容复制 [replace.txt](tavern/replace.txt)。三反引号在替换内容内。
-3. 作用范围只勾「AI 输出」，启用「更改聊天显示 / Alter Chat Display」，取消「更改发出的提示词 / Alter Outgoing Prompt」。启用「编辑时运行 / Run On Edit」，宏替换选「不替换」，深度和修剪项留空。允许本卡的作用域正则运行。
+3. 作用范围只勾「AI 输出」，勾选「仅影响显示 / Alter Chat Display」，取消「仅影响后端提示词 / Alter Outgoing Prompt」。启用「在编辑时运行 / Run On Edit」，宏替换选「不替换」，深度和修剪项留空。允许本卡的局部正则运行。
 4. 模型回复从 `场景|`、`音乐|`、`旁白|` 或支持的`角色名|` 开始。也支持用 `<VNPlay>…</VNPlay>` 包住演出行。MVU 更新块放在演出之后。
 
 可用来测试的一条 AI 回复

@@ -3,6 +3,29 @@ import { styleMedia, styleSheets } from './game/style-resources.mjs';
 
 const mount = document.querySelector('[data-signal-vn]');
 
+function loadStyleMedia() {
+  const urls = [];
+  const lifetime = new AbortController();
+  addEventListener('pagehide', () => {
+    lifetime.abort();
+    for (const url of urls) URL.revokeObjectURL(url);
+  }, { once: true });
+
+  for (const name of styleMedia) {
+    // A cross-origin stylesheet uses its own origin as the referrer for CSS images.
+    fetch(assetUrl('/assets/local/' + name), { signal: lifetime.signal, mode: 'cors' })
+      .then(response => response.ok ? response.blob() : null)
+      .then(blob => {
+        if (!blob || lifetime.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        document.documentElement.style.setProperty('--vn-' + name.replaceAll('.', '-'),
+          'url(' + JSON.stringify(url) + ')');
+      })
+      .catch(() => {});
+  }
+}
+
 async function launch() {
   setMediaBase(mount.dataset.vnMediaBase);
   const css = styleSheets.map(file => new Promise((resolve, reject) => {
@@ -18,10 +41,7 @@ async function launch() {
     return response.text();
   });
   if (hasMediaBase()) {
-    for (const name of styleMedia) {
-      document.documentElement.style.setProperty('--vn-' + name.replaceAll('.', '-'),
-        'url(' + JSON.stringify(assetUrl('/assets/local/' + name)) + ')');
-    }
+    loadStyleMedia();
     const fontUrl = assetUrl('/assets/local/hud-source-font.otf');
     document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(fontUrl) + ')'));
   }
