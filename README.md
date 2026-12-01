@@ -42,6 +42,6 @@ node tools/local-media.mjs
 
 全宽舞台的封面从本机媒体桥读取。将封面 PNG 放在该仓库本地的 `.local/launcher-art.png`。图片放在 Git 忽略的目录。未配置图片时，入口仍可显示标题并打开游戏。
 
-词表中的新增背景和音乐由本机媒体桥从 `.local/scenes/` 和 `.local/music/` 加载。两个列表标明对应素材名。更新代码后，用当前版本重新启动 `node tools/local-media.mjs`。媒体桥只在 `/floor-media.json` 列出本机已有的对应文件，前端按演出需要请求图片或音乐。
+词表中的新增背景和音乐由本机媒体桥从 `.local/scenes/` 和 `.local/music/` 加载。更新媒体桥代码后，用当前版本重新启动 `node tools/local-media.mjs`。媒体桥只在 `/floor-media.json` 列出本机已有的对应文件，前端按演出需要请求图片或音乐。
 
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。
