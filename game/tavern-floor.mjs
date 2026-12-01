@@ -55,6 +55,38 @@ export function readTavernState(messageId) {
   return null;
 }
 
+function populatedStatData(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length ? value : null;
+}
+
+export function readLatestTavernStatData() {
+  try {
+    if (typeof getSignalVnLatestStatData === 'function') {
+      return populatedStatData(getSignalVnLatestStatData());
+    }
+    if (typeof getLastMessageId !== 'function' || typeof getChatMessages !== 'function') return null;
+    const last = getLastMessageId();
+    if (!Number.isSafeInteger(last) || last < 0) return null;
+
+    for (let end = last; end >= 0; end -= 50) {
+      const start = Math.max(0, end - 49);
+      const range = start === end ? end : `${start}-${end}`;
+      const floors = getChatMessages(range, { hide_state: 'unhidden' })
+        .filter(floor => !floor?.is_hidden && (floor?.role === 'assistant' || floor?.role === 'user') &&
+          Number.isSafeInteger(floor.message_id) && floor.message_id >= start && floor.message_id <= end)
+        .sort((a, b) => b.message_id - a.message_id);
+      for (const floor of floors) {
+        const state = populatedStatData(floor.data?.stat_data) ??
+          populatedStatData(readTavernState(floor.message_id)?.stat_data);
+        if (state) return state;
+      }
+    }
+  } catch {
+    // Chat floors and their variables can be temporarily unavailable during a chat switch.
+  }
+  return null;
+}
+
 export function readTavernFloor() {
   if (!isTavernFloor()) return null;
   let messageId;

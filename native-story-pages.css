@@ -169,6 +169,65 @@ dialog.native-story-dialog {
   font-size: 35px;
 }
 
+.tavern-phone[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: .85rem;
+  max-height: min(85svh, 44rem);
+  padding: clamp(.75rem, 4vw, 1.35rem);
+  overflow: hidden;
+  background: #172731;
+  border-color: #536c79;
+}
+.tavern-phone .dialog-heading button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: .25rem .5rem;
+}
+.tavern-phone #phone-empty {
+  margin: 0;
+  color: #c4d4dc;
+}
+.phone-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  max-height: 30svh;
+  padding: .2rem;
+  overflow: auto;
+}
+.phone-contacts button {
+  min-height: 2.5rem;
+  padding: .4rem .7rem;
+  overflow-wrap: anywhere;
+  border-color: #526773;
+}
+.phone-contacts button[aria-pressed="true"] {
+  border-color: #e3ba80;
+  background: #f0bf791f;
+  color: #ffe0ad;
+}
+.tavern-phone #phone-list {
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border-top: 1px solid #536c79;
+}
+.tavern-phone #phone-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: .75rem;
+  padding: .55rem .15rem;
+  border-bottom: 1px solid #a0bbc72a;
+  overflow-wrap: anywhere;
+}
+.tavern-phone #phone-list li > :first-child { color: #b6cbd5; }
+.tavern-phone #phone-list li > :last-child { white-space: pre-wrap; }
+.tavern-phone :is(#phone-list, button):is(:focus-visible, :where(:root[data-source-input="gamepad"]) :focus) {
+  outline: 2px solid #ffc279;
+  outline-offset: -2px;
+}
 
 #history-dialog.native-story-dialog .history-list {
   scrollbar-width: none;

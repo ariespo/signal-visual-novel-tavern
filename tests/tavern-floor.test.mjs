@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { floorOptions } from '../game/floor-resources.mjs';
 import { compileFloorScript } from '../game/floor-script.mjs';
-import { findPlayableTavernFloor, isTavernFloor, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
+import { findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from '../game/tavern-floor.mjs';
 
 function addGlobals(t, globals) {
   for (const [name, value] of Object.entries(globals)) {
@@ -114,6 +114,68 @@ test('reads optional MVU only for the current floor after it becomes available',
 
   assert.deepEqual(readTavernFloor().state, floorState);
   assert.equal(readTavernState(5), null);
+});
+
+test('reads the latest attached stat_data independently of the replayed floor', (t) => {
+  const settled = { 角色: { 牧濑红莉栖: { 好感度: 20, 当前心情: '平静' } } };
+  const hydrated = { 角色: { 牧濑红莉栖: { 好感度: 23, 当前心情: '高兴' } } };
+  let latestData;
+  const requests = [];
+  addGlobals(t, {
+    getCurrentMessageId: () => 0,
+    getLastMessageId: () => 8,
+    getChatMessages: (range, options) => {
+      requests.push([range, options]);
+      return [
+        { message_id: 5, role: 'assistant', data: { stat_data: settled, schema: 'not part of state' } },
+        { message_id: 8, role: 'user', data: {} },
+        { message_id: 7, role: 'assistant', message: '<VNPlay>まだストリーミング', data: latestData },
+        { message_id: 6, role: 'assistant', is_hidden: true, data: { stat_data: { hidden: true } } },
+      ];
+    },
+  });
+  assert.deepEqual(readLatestTavernStatData(), settled);
+  latestData = { stat_data: hydrated, display_data: { 角色: '内部差分' } };
+  assert.deepEqual(readLatestTavernStatData(), hydrated);
+  latestData = { stat_data: {}, delta_data: { 角色: '下个流式候选还没写入' } };
+  assert.deepEqual(readLatestTavernStatData(), settled);
+  assert.deepEqual(requests, Array.from({ length: 3 }, () => ['0-8', { hide_state: 'unhidden' }]));
+});
+
+test('uses the fullscreen latest state gateway on each read and clears its prior value when the chat changes', (t) => {
+  let current = { 角色: { 阿万音铃羽: { 当前心情: '兴奋' } } };
+  addGlobals(t, {
+    getSignalVnLatestStatData: () => current,
+    getLastMessageId: () => assert.fail('the game frame must not read host chat rows'),
+  });
+  assert.deepEqual(readLatestTavernStatData(), current);
+  current = null;
+  assert.equal(readLatestTavernStatData(), null);
+  current = { 角色: { 阿万音铃羽: { 当前心情: '好奇' } } };
+  assert.deepEqual(readLatestTavernStatData(), current);
+});
+
+test('falls back to the scoped MVU reader when host message rows omit stat_data', (t) => {
+  const state = { 玩家: { 资金: 0 } };
+  const reads = [];
+  addGlobals(t, {
+    getLastMessageId: () => 51,
+    getChatMessages: range => range === '2-51'
+      ? [{ message_id: 51, role: 'assistant' }]
+      : [{ message_id: 1, role: 'assistant', data: { display_data: {} } }],
+    Mvu: {
+      getMvuData(options) {
+        reads.push(options);
+        if (options.message_id === 51) throw new Error('latest swipe is still hydrating');
+        return { stat_data: state, initialized_lorebooks: ['internal'] };
+      },
+    },
+  });
+  assert.deepEqual(readLatestTavernStatData(), state);
+  assert.deepEqual(reads, [
+    { type: 'message', message_id: 51 },
+    { type: 'message', message_id: 1 },
+  ]);
 });
 
 test('does not read the latest message if the current floor is unavailable', (t) => {

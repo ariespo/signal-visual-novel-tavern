@@ -21,9 +21,10 @@ import { floorSceneAssets } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
-import { isTavernFloor, readTavernFloor, readTavernState } from './tavern-floor.mjs';
+import { isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
 import { createTavernArchive } from './tavern-archive.mjs';
+import { mountPhoneStatus } from './phone-status.mjs';
 
 const $ = (id) => document.getElementById(id);
 const title = $('title');
@@ -34,6 +35,7 @@ const speaker = $('speaker');
 const line = $('line');
 const marker = $('advance-marker');
 const historyDialog = $('history-dialog');
+const phoneDialog = $('phone-dialog');
 const settingsDialog = $('settings-dialog');
 const libraryDialog = $('extra-dialog');
 const dialogParents = new WeakMap();
@@ -587,8 +589,8 @@ function step(fromTimer = false) {
   renderLine();
 }
 
-function showStory(snapshot = null, playSeconds = 0) {
-  currentDialog()?.close();
+function showStory(snapshot = null, playSeconds = 0, { keepPhoneOpen = false } = {}) {
+  if (!keepPhoneOpen || !phoneDialog.open) currentDialog()?.close();
   setMode('');
   activeStory = storyFor(snapshot);
   progress = createProgress(snapshot, activeStory);
@@ -678,7 +680,7 @@ function askConfirmation(text, action, parent) {
 
 function refreshDialogState() {
   $('system').setAttribute('aria-expanded', String($('system-dialog').open));
-  $('phone').setAttribute('aria-expanded', String($('phone-dialog').open));
+  $('phone').setAttribute('aria-expanded', String(phoneDialog.open));
   syncAudio();
   syncBlinkVisibility();
   if (stageTextSpeech) {
@@ -808,7 +810,8 @@ for (const [role, caption] of [
 
 mountNativeTitlePages();
 initializeNativeConfigPages();
-mountStoryPages();
+mountStoryPages({ channelPhone: !inTavern });
+const refreshPhoneStatus = inTavern ? mountPhoneStatus(phoneDialog, readLatestTavernStatData) : null;
 mountNativeTips();
 const discovery = mountNativeDiscoveryPages();
 
@@ -888,10 +891,13 @@ useButton('phone', () => {
     return;
   }
   playSystemCue('confirm');
-  const messages = visibleHistory().filter(({ speaker: name }) => name === '扬声器');
-  $('phone-empty').hidden = messages.length > 0;
-  listsTo($('phone-list'), messages);
-  openDialog($('phone-dialog'));
+  if (refreshPhoneStatus) refreshPhoneStatus();
+  else {
+    const messages = visibleHistory().filter(({ speaker: name }) => name === '扬声器');
+    $('phone-empty').hidden = messages.length > 0;
+    listsTo($('phone-list'), messages);
+  }
+  openDialog(phoneDialog);
 });
 useButton('auto', () => setMode(mode === 'auto' ? '' : 'auto'));
 $('skip').dataset.sourcePressSound = 'none';
@@ -1031,7 +1037,7 @@ function sendControllerInput(key, type) {
   const dialog = currentDialog();
   const preview = dialog?.querySelector('.archive-viewer:not([hidden])');
   const scope = preview || dialog || (!title.hidden ? (tavernReply ? title : title.querySelector('.title-menu')) : storyScreen);
-  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled')]
+  const targets = [...scope.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, .tavern-phone #phone-list')]
     .filter(control => control.getClientRects().length && !control.closest('[inert]'));
   setSourceInput(document, 'gamepad');
   const control = targets.includes(document.activeElement) ? document.activeElement : null;
@@ -1058,6 +1064,11 @@ function sendControllerInput(key, type) {
     control.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
+  if (control?.id === 'phone-list' && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    const previous = control.scrollTop;
+    control.scrollTop += (key === 'ArrowUp' ? -1 : 1) * control.clientHeight * .7;
+    if (control.scrollTop !== previous) return;
+  }
   const direction = key === 'ArrowUp' || key === 'ArrowLeft' ? -1 : 1;
   const index = targets.indexOf(control);
   if (targets.length) targets[(Math.max(index, 0) + (index < 0 ? 0 : direction) + targets.length) % targets.length].focus();
@@ -1082,6 +1093,7 @@ if (inTavern) {
       Number.isFinite(player?.资金) ? player.资金 + ' 円' : '']
       .filter(value => typeof value === 'string' && value).join('　·　');
     status.hidden = !status.textContent;
+    if (phoneDialog.open) refreshPhoneStatus();
   }
 
   if (fullscreenTavern) {
@@ -1106,7 +1118,7 @@ if (inTavern) {
         floorStory = null;
         installFloorStory(next?.text);
         if (tavernStarted && !branchPending) {
-          if (floorStory) showStory();
+          if (floorStory) showStory(null, 0, { keepPhoneOpen: true });
           else waitForFirstTavernReply();
         }
       }
@@ -1130,16 +1142,37 @@ if (inTavern) {
       scheduleMode();
     });
     refreshFullscreen();
-  } else if (typeof eventOn === 'function' && typeof tavern_events === 'object') {
-    for (const event of [tavern_events.MESSAGE_UPDATED, tavern_events.MESSAGE_SWIPED].filter(Boolean)) {
-      const subscription = eventOn(event, refreshTavernStatus);
-      if (subscription?.stop) addEventListener('pagehide', () => subscription.stop(), { once: true });
+  } else {
+    if (typeof eventOn === 'function') {
+      const subscribe = (name, callback) => {
+        if (!name) return;
+        const subscription = eventOn(name, callback);
+        if (subscription?.stop) addEventListener('pagehide', () => subscription.stop(), { once: true });
+      };
+      const events = globalThis.tavern_events ?? {};
+      for (const event of [events.MESSAGE_UPDATED, events.MESSAGE_SWIPED, events.MESSAGE_RECEIVED,
+        events.MESSAGE_SENT, events.USER_MESSAGE_RENDERED, events.CHARACTER_MESSAGE_RENDERED,
+        events.MESSAGE_EDITED, events.MESSAGE_DELETED, events.GENERATION_ENDED, events.CHAT_CHANGED]) {
+        subscribe(event, refreshTavernStatus);
+      }
+      let mvuTimer;
+      function refreshAfterMvuUpdate() {
+        refreshTavernStatus();
+        clearTimeout(mvuTimer);
+        mvuTimer = setTimeout(refreshTavernStatus, 150);
+      }
+      function attachMvuStatus() {
+        const events = globalThis.Mvu?.events;
+        subscribe(events?.VARIABLE_INITIALIZED, refreshAfterMvuUpdate);
+        subscribe(events?.VARIABLE_UPDATE_ENDED, refreshAfterMvuUpdate);
+        refreshTavernStatus();
+      }
+      if (globalThis.Mvu) attachMvuStatus();
+      else if (typeof waitGlobalInitialized === 'function') {
+        Promise.resolve(waitGlobalInitialized('Mvu')).then(attachMvuStatus, () => {});
+      }
+      addEventListener('pagehide', () => clearTimeout(mvuTimer), { once: true });
     }
-  }
-  if (typeof waitGlobalInitialized === 'function') {
-    Promise.resolve(waitGlobalInitialized('Mvu')).then(refreshTavernStatus, () => {});
-  }
-  if (!fullscreenTavern) {
     refreshTavernStatus();
     if (await loadFloorStory()) showStory();
   }

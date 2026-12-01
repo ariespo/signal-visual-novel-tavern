@@ -1,4 +1,4 @@
-import { findPlayableTavernFloor } from '../game/tavern-floor.mjs';
+import { findPlayableTavernFloor, readLatestTavernStatData } from '../game/tavern-floor.mjs';
 import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
 
@@ -149,6 +149,7 @@ const gameDocument = `<!doctype html>
       window.getChatMessages = bridge.getChatMessages;
       window.getSignalVnChatId = bridge.getChatId;
       window.getSignalVnLatestMessageId = bridge.getLatestMessageId;
+      window.getSignalVnLatestStatData = bridge.getLatestStatData;
       window.getSignalVnArchive = bridge.getArchive;
       window.refreshSignalVnFloor = bridge.refreshFloor;
       window.branchSignalVnChat = bridge.branchChat;
@@ -331,6 +332,8 @@ function mountGame() {
     getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.text }] : [],
     getChatId: () => activeChatId,
     getLatestMessageId: hostArchive.getLatestMessageId,
+    getLatestStatData: () => !disposed && !pendingReset && activeChatId && getChatId() === activeChatId
+      ? readLatestTavernStatData() : null,
     getArchive: hostArchive.getArchive,
     refreshFloor: syncFloorNow,
     branchChat: async (expectedChatId, messageId, expectedText) => {

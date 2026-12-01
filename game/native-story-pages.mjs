@@ -218,9 +218,11 @@ function installPhone(dialog, surface) {
   new MutationObserver(refresh).observe(list, { childList: true });
 }
 
-export function mountStoryPages() {
+export function mountStoryPages({ channelPhone = true } = {}) {
   const stage = document.querySelector('.story-stage');
-  for (const [page, install] of [['system', installMenu], ['history', installHistory], ['phone', installPhone]]) {
+  const pages = [['system', installMenu], ['history', installHistory]];
+  if (channelPhone) pages.push(['phone', installPhone]);
+  for (const [page, install] of pages) {
     const dialog = document.getElementById(page + '-dialog');
     if (!dialog || dialog.classList.contains('native-story-dialog')) continue;
     dialog.classList.add('native-story-dialog');
