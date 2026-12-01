@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createFloorMedia } from './floor-media.mjs';
+import { createPortraitDetail } from './portrait-detail.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 47842;
@@ -10,7 +11,7 @@ const ORIGINS = 'http://127.0.0.1:8000,http://localhost:8000,http://tauri.localh
 const LAUNCHER_ART = new URL('../.local/launcher-art.png', import.meta.url);
 
 const catalogRoutes = new Set(['/assets.json', '/portrait-performances.json', '/stage-effects.json']);
-const portraitFields = ['character', 'variant', 'expression', 'action'];
+const portraitFields = ['character', 'variant', 'expression', 'action', 'detail'];
 const identifier = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const expressionId = /^(?:timeline-[0-9]+|selector-[0-9]{3}-[0-9]{2})$/;
 const actionId = /^(?:nod|timeline-[0-9]+)$/;
@@ -53,7 +54,11 @@ function portraitQuery(rawQuery) {
   for (const field of params.keys()) {
     if (!portraitFields.includes(field) || params.getAll(field).length !== 1) return null;
   }
-  const [character, variant, expression, action] = portraitFields.map(field => params.get(field) ?? '');
+  const [character, variant, expression, action, detail] = portraitFields.map(field => params.get(field) ?? '');
+  if (params.has('detail')) {
+    if (detail !== 'close') return null;
+    if (params.size === 1) return '?detail=close';
+  }
   if (!identifier.test(character) || !identifier.test(variant) ||
       (expression && !expressionId.test(expression)) || (action && !actionId.test(action))) return null;
   return '?' + params.toString();
@@ -163,10 +168,16 @@ async function serveLauncherArt(file, method, outgoing) {
   outgoing.end(method === 'HEAD' ? undefined : bytes);
 }
 
-export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART, floorMediaRoot } = {}) {
+export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART,
+  floorMediaRoot, portraitDetailRoot } = {}) {
   const source = loopbackUpstream(upstream);
   const allowed = allowedOrigins(origins);
   const floorMedia = createFloorMedia(floorMediaRoot);
+  const portraitDetail = createPortraitDetail(portraitDetailRoot);
+  const fail = outgoing => {
+    if (outgoing.headersSent) outgoing.destroy();
+    else outgoing.writeHead(500).end();
+  };
   const server = createServer((incoming, outgoing) => {
     outgoing.setHeader('Vary', 'Origin');
     outgoing.setHeader('Cache-Control', 'no-store');
@@ -195,7 +206,8 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
       return;
     }
 
-    const route = floorMedia.handles(pathname) ? { kind: 'floor' }
+    const route = portraitDetail.servesPage(pathname) ? { kind: 'portrait-page' }
+      : floorMedia.handles(pathname) ? { kind: 'floor' }
       : isPortrait || catalogRoutes.has(pathname) ? { path: pathname, kind: 'catalog' } : mediaRoute(pathname);
     if (!route) {
       outgoing.writeHead(404).end();
@@ -215,10 +227,19 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
       return;
     }
     if (route.kind === 'floor') {
-      floorMedia.serve(pathname, incoming, outgoing).catch(() => {
-        if (outgoing.headersSent) outgoing.destroy();
-        else outgoing.writeHead(500).end();
-      });
+      floorMedia.serve(pathname, incoming, outgoing).catch(() => fail(outgoing));
+      return;
+    }
+    if (route.kind === 'portrait-page') {
+      portraitDetail.page(pathname, incoming, outgoing).catch(() => fail(outgoing));
+      return;
+    }
+    const params = isPortrait ? new URLSearchParams(query) : null;
+    if (params?.has('detail')) {
+      portraitDetail.load(params, method === 'HEAD').then(({ status, value }) => {
+        outgoing.writeHead(status, { 'Content-Type': 'application/json' });
+        outgoing.end(method === 'HEAD' ? undefined : JSON.stringify(value));
+      }).catch(() => fail(outgoing));
       return;
     }
     proxy(source, route.path + query, route.kind, incoming, outgoing);

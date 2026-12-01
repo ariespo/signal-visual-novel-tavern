@@ -9,15 +9,20 @@ export function portraitFrameIndex(entry, elapsedMs) {
   return Math.min(entry.frames.length - 1, frame);
 }
 
-export function portraitMouth(frame, requested) {
+export function portraitMouth(frame, requested, eyes = 'open') {
+  if (eyes === 'closed') {
+    if (frame.blink?.[requested]) return requested;
+    if (frame.blink?.[0]) return 0;
+  }
   return frame.mouth[requested] ? requested : 0;
 }
 
-export function paintPortrait(context, image, frame, mouth) {
+export function paintPortrait(context, image, frame, mouth, eyes = 'open') {
   context.clearRect(0, 0, context.canvas.width, context.canvas.height);
   const [sx, sy, width, height, dx, dy] = frame.body;
   context.drawImage(image, sx, sy, width, height, dx, dy, width, height);
-  const patch = frame.mouth[mouth];
+  const closed = eyes === 'closed' && (frame.blink?.[mouth] ?? frame.blink?.[0]);
+  const patch = closed || frame.mouth[mouth];
   if (!patch) return;
   const [patchX, patchY, patchWidth, patchHeight, destX, destY] = patch;
   context.clearRect(destX, destY, patchWidth, patchHeight);

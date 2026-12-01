@@ -181,6 +181,25 @@ test('bridges catalog GET and HEAD requests for the configured origin', async ()
   assert.equal(upstreamRequests.at(-1).url, '/portrait-performance?' + portraitQuery);
 });
 
+test('routes high-detail requests to the local renderer and rejects unknown detail values', async () => {
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, portraitDetailRoot: fixtureDirectory });
+  await start(server);
+  try {
+    const count = upstreamRequests.length;
+    const headers = { Origin: tavernOrigin };
+    const path = '/portrait-performance?detail=close';
+    const availability = await httpRequest(path, { headers, server });
+    assert.equal(availability.status, 200);
+    assert.deepEqual(JSON.parse(availability.body), { available: false });
+    assert.equal((await httpRequest(path + '&' + portraitQuery, { headers, server })).status, 200);
+    assert.equal((await httpRequest('/portrait-performance?detail=other&' + portraitQuery, { headers, server })).status, 400);
+    assert.equal((await httpRequest('/assets/portrait-detail/performance-unknown.webp', { headers, server })).status, 404);
+    assert.equal(upstreamRequests.length, count);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('preserves byte ranges and accepts CORS preflight for Range', async () => {
   const path = '/assets/local/scene-music.ogg';
   const preflight = await httpRequest(path, {

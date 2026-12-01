@@ -44,4 +44,6 @@ node tools/local-media.mjs
 
 词表中的新增背景和音乐由本机媒体桥从 `.local/scenes/` 和 `.local/music/` 加载。更新媒体桥代码后，用当前版本重新启动 `node tools/local-media.mjs`。媒体桥只在 `/floor-media.json` 列出本机已有的对应文件，前端按演出需要请求图片或音乐。
 
+高清近景由本机媒体桥按表情和动作组合生成并缓存。Windows 上用 x64 C# 编译器构建 [`tools/RenderPortraitDetail.cs`](tools/RenderPortraitDetail.cs)，引用已安装的 `FreeMote.dll`、`FreeMote.NET.dll`、`System.Drawing.dll` 和 `System.Windows.Forms.dll`。在 `.local/portrait-detail-config.json` 中填写绝对路径，`catalog` 指向已导入的角色目录 JSON，`helpers` 指向已有原版模型的导出脚本目录，`models` 指向已准备的角色模型目录，`library` 指向 FreeMote 库，`renderer` 指向编译后的程序，`python` 指向安装了 Pillow 的 Python。`.local/portrait-detail/` 保存输出的图集。媒体桥重启后可通过 `/portrait-performance?detail=close` 检查是否可用。
+
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。

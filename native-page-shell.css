@@ -77,7 +77,7 @@ dialog.native-title-submenu::backdrop { background: transparent; }
   gap: .366162cqw;
   margin: 0;
 }
-.story-stage > .choices > .env-choice {
+:is(.story-stage, .tavern-reply) > .choices > .env-choice {
   position: relative;
   display: grid;
   place-items: center;
@@ -120,12 +120,12 @@ dialog.native-title-submenu::backdrop { background: transparent; }
 }
 .env-choice-art::before, .env-choice-art::after { content: ''; }
 .env-choice-art::before {
-  background-image: var(--vn-page-envselect-off-png, none);
+  background-image: var(--vn-page-envselect-off-png, linear-gradient(#d2dad6, #929e9a));
   transition: opacity 50ms linear;
 }
 .env-choice-art::after {
   opacity: 0;
-  background-image: var(--vn-page-envselect-focus-png, none);
+  background-image: var(--vn-page-envselect-focus-png, linear-gradient(#f5dabc, #aabec1));
   transition: opacity 33.333ms linear 50ms;
 }
 .env-choice-glow {

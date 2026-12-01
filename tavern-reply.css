@@ -13,7 +13,7 @@
 .story-stage > .tavern-reply {
   position: absolute;
   z-index: 25;
-  inset: max(.45rem, 8%) 16.145833% calc(26.851852% + .45rem);
+  inset: max(.45rem, 8%) 16.354167% calc(26.851852% + .45rem) 16.145833%;
   pointer-events: none;
 }
 
@@ -37,38 +37,34 @@
 }
 
 .tavern-reply > .choices > .env-choice {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
+  height: auto;
   min-height: max(2.4rem, 4.583333cqw);
-  border: 0;
-  border-radius: 0;
-  padding: .18em .3em;
-  background: none;
-  color: #090c0d;
-  text-align: center;
-  font: 400 clamp(.92rem, 3.125cqw, 2.6rem) / 1.15 var(--reply-font);
+  padding: .1em .3em;
+  font-size: clamp(.92rem, 3.125cqw, 3.75rem);
+  line-height: 1.1;
 }
 
 .tavern-reply .env-choice .env-choice-art { inset: 0; height: auto; translate: none; }
 .tavern-reply .env-choice-glow { inset: calc(-1 * var(--reply-choice-bleed)); }
-.tavern-reply .env-choice-art::before {
-  background-image: var(--vn-page-envselect-off-png, linear-gradient(#d2dad6, #929e9a));
-}
-.tavern-reply .env-choice-art::after {
-  background-image: var(--vn-page-envselect-focus-png, linear-gradient(#f5dabc, #aabec1));
-}
 .tavern-reply > .choices > .env-choice:focus-visible { outline: 2px solid #ffdba9; outline-offset: -2px; }
 .tavern-reply > .choices > .env-choice:disabled { filter: brightness(.72); }
 
 .tavern-reply-modes {
+  position: relative;
   align-self: flex-end;
   flex: none;
   display: flex;
-  border: 1px solid #638384;
-  background: #10171bef;
-  box-shadow: 0 2px #471f36;
+  padding-bottom: .2rem;
+  background: #0a0b0eea;
+}
+
+.tavern-reply-modes::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: .3rem;
+  content: '';
+  pointer-events: none;
+  background: var(--vn-page-config-0-0022-png, linear-gradient(#ff8a00,#ff8a00)) center / 100% 100% no-repeat;
 }
 
 .tavern-reply-modes button,
@@ -78,9 +74,46 @@
   white-space: nowrap;
 }
 
-.tavern-reply-modes button { min-height: 2rem; padding: .25rem .55rem; }
-.tavern-reply-modes button + button { border-left-color: #638384; }
-.tavern-reply-modes button[aria-pressed="true"] { color: #162224; background: #d3ded8; }
+.tavern-reply-modes button {
+  position: relative;
+  min-height: 2rem;
+  border: 0;
+  padding: .25rem .65rem .25rem 1.8em;
+}
+
+.tavern-reply-modes button:hover:not(:disabled) { background: transparent; }
+.tavern-reply-modes button[aria-pressed="true"] { color: #ff8a00; }
+
+.tavern-reply-modes button::before,
+.tavern-reply-modes button::after {
+  position: absolute;
+  inset: 50% auto auto .3em;
+  width: 1.3em;
+  aspect-ratio: 1;
+  translate: 0 -50%;
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 83.33ms linear;
+}
+
+.tavern-reply-modes button::before {
+  background: var(--vn-page-config-0-0051-png, none) center / contain no-repeat;
+  animation: native-config-gear-turn 7.5s linear infinite;
+}
+
+.tavern-reply-modes button::after {
+  background: var(--vn-page-config-0-0053-png, none) center / 50% auto no-repeat;
+}
+
+.tavern-reply-modes button:not(:disabled):is(:hover, :focus-visible, :where(:root[data-source-input="gamepad"]) :focus)::before { opacity: .5; }
+.tavern-reply-modes button[aria-pressed="true"]::after,
+.tavern-reply-modes button:not(:disabled):is(:hover, :focus-visible, :where(:root[data-source-input="gamepad"]) :focus)::after { opacity: 1; }
+.tavern-reply-modes button:active:not(:disabled)::before {
+  opacity: 1;
+  background-image: var(--vn-page-config-0-0052-png, none);
+  animation: none;
+}
 
 .tavern-reply-form {
   flex: none;

@@ -113,13 +113,14 @@ async function jsonOr(url, fallback) {
   }
 }
 
-const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply] = await Promise.all([
+const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply, portraitDetailSupply] = await Promise.all([
   jsonOr('/assets.json', []), jsonOr('/floor-media.json', []),
   jsonOr('/assets/imported/characters/index.json', {}),
   jsonOr('/assets/imported/effects/index.json', {}),
   jsonOr('/stage-effects.json', {}),
   jsonOr('/portrait-performances.json', {}),
   jsonOr('/portrait-performance', {}),
+  jsonOr('/portrait-performance?detail=close', {}),
 ]);
 const mediaFiles = new Set([
   ...(Array.isArray(upstreamMedia) ? upstreamMedia : []),
@@ -129,8 +130,11 @@ const catalog = createStageCatalog({
   local: [...mediaFiles], characters: portraits.characters, effects: effects.effects,
   bundledEffects: bundled.effects,
   performances: portraitPerformances.entries,
-  loadPerformance: portraitSupply.available ? async (character, variant, expression, action) => {
+  detailAvailable: portraitDetailSupply.available === true,
+  loadPerformance: portraitSupply.available || portraitDetailSupply.available ? async (character, variant, expression, action, detail) => {
+    if (!(detail === 'close' ? portraitDetailSupply.available : portraitSupply.available)) return null;
     const query = new URLSearchParams({ character, variant, expression, action });
+    if (detail) query.set('detail', detail);
     const response = await fetch(assetUrl('/portrait-performance?' + query));
     if (response.status === 400) return null;
     if (!response.ok) throw new Error('Portrait performance unavailable');

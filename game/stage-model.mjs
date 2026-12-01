@@ -41,21 +41,22 @@ function normalizeTimeline(source, resolveAsset) {
   return Object.keys(sprites).length ? { ...source, sprites } : null;
 }
 
-function performanceKey(character, variant, expression, action) {
-  return JSON.stringify([character, variant, expression, action]);
+function performanceKey(character, variant, expression, action, detail = '') {
+  return JSON.stringify([character, variant, expression, action, detail]);
 }
 
 const performanceFile = /^performance-[a-z0-9-]+\.webp$/;
 const importedPerformance = /^\/assets\/imported\/characters\/performances\/performance-[a-z0-9-]+\.webp$/;
+const detailPerformance = /^\/assets\/portrait-detail\/performance-[a-z0-9-]+\.webp$/;
 const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 4096;
 
 function normalizePerformance(entry, assetUrl) {
   if (!entry) return null;
-  const { character, variant, expression, action, width, height, durationMs, frames, loopStartFrame, loopEndFrame } = entry;
+  const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame } = entry;
   if (![character, variant, expression, action].every(value => typeof value === 'string') ||
       !character || !variant || !Number.isInteger(durationMs) || (action ? durationMs <= 0 : durationMs !== 0) ||
       !dimension(width) || !dimension(height) || !Array.isArray(frames) || !frames.length ||
-      (!action && frames.length !== 1)) return null;
+      (!action && frames.length !== 1) || (detail && detail !== 'close')) return null;
   const looping = loopStartFrame != null || loopEndFrame != null;
   if (looping && (!action || !Number.isInteger(loopStartFrame) || !Number.isInteger(loopEndFrame) ||
       loopStartFrame < 0 || loopStartFrame >= loopEndFrame || loopEndFrame > frames.length)) return null;
@@ -70,44 +71,55 @@ function normalizePerformance(entry, assetUrl) {
   if (!frames.every(frame => {
     const page = frame && Number.isInteger(frame.page ?? 0) && pages[frame.page ?? 0];
     return page && validTile(frame.body, page) && Array.isArray(frame.mouth) && frame.mouth.length === 3 &&
-      frame.mouth[0] === null && frame.mouth.every(tile => tile === null || validTile(tile, page));
+      frame.mouth[0] === null && frame.mouth.every(tile => tile === null || validTile(tile, page)) &&
+      (frame.blink === undefined || (Array.isArray(frame.blink) && frame.blink.length === 3 &&
+        frame.blink.every(tile => tile === null || validTile(tile, page))));
   })) return null;
   return {
     src: assetUrl(pages[0].src), pages: pages.map(page => ({ src: assetUrl(page.src) })),
-    width, height, durationMs, frames, loopStartFrame, loopEndFrame,
+    detail, width, height, durationMs, frames, loopStartFrame, loopEndFrame,
+    hasBlink: frames.some(frame => frame.blink?.some(Boolean)),
   };
 }
 
-export function createStageCatalog({ local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance } = {}) {
+export function createStageCatalog({
+  local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance, detailAvailable = false,
+} = {}) {
   const getLocal = (name) => local.includes(name) ? assetUrl('/assets/local/' + name) : '';
   const detailPortrait = (character, variant, state) => getLocal(`close-${character}-${variant}-${state}.webp`);
   const recorded = new Map();
   for (const entry of performances) {
     const performance = normalizePerformance(entry, src => performanceFile.test(src) ? getLocal(src) : '');
-    if (performance) recorded.set(performanceKey(entry.character, entry.variant, entry.expression, entry.action), performance);
+    if (performance) recorded.set(performanceKey(entry.character, entry.variant, entry.expression, entry.action, performance.detail), performance);
   }
-  const findPerformance = (character, variant, expression = '', action = '') =>
-    recorded.get(performanceKey(character, variant, expression, action)) ?? null;
+  const findPerformance = (character, variant, expression = '', action = '', detail = '') =>
+    recorded.get(performanceKey(character, variant, expression, action, detail)) ?? null;
   const groups = new Map();
   const requests = new Map();
-  function canLoadPerformance(character, variant, expression, action) {
+  function canLoadPerformance(character, variant, expression, action, detail = '') {
     const model = groups.get(character)?.variants.get(variant);
-    return Boolean(loadPerformance && model?.installed && (!expression || model.actions.get(expression)?.staticState) &&
+    return Boolean((!detail || (detail === 'close' && detailAvailable)) && loadPerformance && model?.installed &&
+      (!expression || model.actions.get(expression)?.staticState) &&
       (!action || (model.actions.has(action) && !model.actions.get(action).staticState)));
   }
-  function requestPerformance(character, variant, expression = '', action = '') {
-    const key = performanceKey(character, variant, expression, action);
-    if (!canLoadPerformance(character, variant, expression, action) || recorded.has(key)) return null;
+  function requestPerformance(character, variant, expression = '', action = '', detail = '') {
+    const key = performanceKey(character, variant, expression, action, detail);
+    if (!canLoadPerformance(character, variant, expression, action, detail) || recorded.has(key)) return null;
     if (requests.has(key)) return requests.get(key);
-    const pending = Promise.resolve().then(() => loadPerformance(character, variant, expression, action)).then(entry => {
-      if (!entry || performanceKey(entry.character, entry.variant, entry.expression, entry.action) !== key) return null;
-      const performance = normalizePerformance(entry, src => importedPerformance.test(src) ? assetUrl(src) : '');
+    const path = detail ? detailPerformance : importedPerformance;
+    const pending = Promise.resolve().then(() => loadPerformance(character, variant, expression, action, detail)).then(entry => {
+      if (!entry || performanceKey(entry.character, entry.variant, entry.expression, entry.action, entry.detail) !== key) return null;
+      const performance = normalizePerformance(entry, src => path.test(src) ? assetUrl(src) : '');
       if (performance) recorded.set(key, performance);
       return performance;
     }).then(performance => {
       requests.set(key, null);
       return performance;
     }, () => {
+      if (detail) {
+        requests.set(key, null);
+        return null;
+      }
       requests.delete(key);
       return undefined;
     });
@@ -189,6 +201,12 @@ function inRange(value, fallback, min, max) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
+export function selectPortraitPerformance(catalog, character, variant, expression, action, detail, minimumDetail = false) {
+  const exact = catalog.findPerformance(character, variant, expression, action, detail);
+  if (exact || !detail || minimumDetail) return exact;
+  return catalog.findPerformance(character, variant, expression, action);
+}
+
 export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
   const actors = [];
   const taken = new Set();
@@ -202,21 +220,26 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const stillState = selected?.staticState ? selected : action?.staticState ? action : null;
     const expression = stillState?.id ?? '';
     const gesture = action && !action.staticState ? action : null;
-    const performanceStill = catalog.findPerformance(actor.character, variant.id, expression);
-    const performanceAction = motion && gesture ? catalog.findPerformance(actor.character, variant.id, expression, gesture.id) : null;
+    const detail = actor.halfBody ? 'close' : '';
+    const route = [actor.character, variant.id, expression];
+    const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
+    const performanceAction = motion && gesture
+      ? selectPortraitPerformance(catalog, ...route, gesture.id, detail, Boolean(performanceStill?.detail)) : null;
     const highDetail = actor.highDetail || actor.halfBody;
     const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
     // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
-    const pending = !performanceAction && gesture && catalog.awaitingPerformance?.(actor.character, variant.id, expression, gesture.id);
+    const pending = !performanceAction && gesture && (catalog.awaitingPerformance(...route, gesture.id, detail) ||
+      (!performanceStill?.detail && catalog.awaitingPerformance(...route, gesture.id)));
     let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
     if (playing && highDetail) {
       const detailAction = catalog.detailPortrait(actor.character, variant.id, playing.id);
       if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
+      if (performanceStill?.detail) playing = null;
     }
     // The box spans 93% of the stage. Keep its top 37% inside the viewport at the default anchor.
     const scale = inRange(actor.scale, 1, .1, actor.halfBody ? 2.86 : 2.5);
     actors.push({
-      id: actor.id, character: actor.character, expression,
+      id: actor.id, character: actor.character, expression, detail,
       still: detailStill || stillState?.src || variant.still, variant: variant.id,
       performanceStill, performanceAction, performanceActionId: gesture?.id, pendingPerformanceAction: Boolean(pending),
       performanceKey: gesture && actor.actionCue != null ? `${actor.actionCue}:${gesture.id}` : undefined,
@@ -227,7 +250,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       anchorOffset: actor.halfBody ? scale * 63 : 0,
       z: Math.round(inRange(actor.z, index, -49, 999)),
       flip: Boolean(actor.flip),
-      face: stillState ? null : catalog.nativeFace(actor.character, variant.id),
+      face: stillState || detail ? null : catalog.nativeFace(actor.character, variant.id),
       blink: Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3,
       actionCue: actor.actionCue,
       stopAction: Boolean(actor.stopAction),
