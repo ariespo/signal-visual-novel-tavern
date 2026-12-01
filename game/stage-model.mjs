@@ -193,7 +193,7 @@ export function createStageCatalog({
   return {
     characters: groups, effects: registeredEffects, detailPortrait, findPerformance, requestPerformance,
     awaitingPerformance: (...cue) => canLoadPerformance(...cue) && requests.get(performanceKey(...cue)) !== null,
-    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), nativeFace: createNativeFaceCatalog(local),
+    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, nativeFace: createNativeFaceCatalog(local),
   };
 }
 
@@ -220,7 +220,8 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const stillState = selected?.staticState ? selected : action?.staticState ? action : null;
     const expression = stillState?.id ?? '';
     const gesture = action && !action.staticState ? action : null;
-    const detail = actor.halfBody ? 'close' : '';
+    const blink = Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3;
+    const detail = actor.halfBody || (blink && catalog.detailAvailable) ? 'close' : '';
     const route = [actor.character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
     const performanceAction = motion && gesture
@@ -251,7 +252,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       z: Math.round(inRange(actor.z, index, -49, 999)),
       flip: Boolean(actor.flip),
       face: stillState || detail ? null : catalog.nativeFace(actor.character, variant.id),
-      blink: Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3,
+      blink,
       actionCue: actor.actionCue,
       stopAction: Boolean(actor.stopAction),
       action: playing,

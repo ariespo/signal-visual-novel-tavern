@@ -1,6 +1,6 @@
 import { resolveStageFrame, selectPortraitPerformance } from './stage-model.mjs';
 import { timelineCanvas } from './atlas-timeline.mjs';
-import { blinkPatterns, eyesAtFrame, faceFrameSource, mouthAtTime, nextBlinkFrame, portraitFrameRate } from './portrait-performance.mjs';
+import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
 import { paintPortrait, portraitFrameIndex, portraitMouth, voiceAperture } from './portrait-composition.mjs';
 
 function clip(item, source) {
@@ -29,16 +29,12 @@ function play(node) {
   if (node.tagName === 'VIDEO') node.play().catch(() => {});
 }
 
-function canBlink(sprite) {
-  return Boolean(sprite.blink?.pattern && (sprite.face || sprite.performanceStill?.hasBlink ||
-    (!sprite.performanceStopped && sprite.performanceAction?.hasBlink)));
-}
-
 export function createStage(root, catalog) {
   const sprites = new Map();
   const effects = root.querySelector('.stage-effects');
   let effectKey = '';
   let enabled = true;
+  let blinkVisible = true;
   let voice = null;
   let textSpeech = null;
   let textActive = false;
@@ -48,6 +44,13 @@ export function createStage(root, catalog) {
   const atlases = new Map();
   const observedRequests = new WeakSet();
   let latestRender;
+
+  function canBlink(sprite) {
+    if (!blinkVisible || !sprite.blink?.clock || sprite.layer.classList.contains('has-motion')) return false;
+    if (!sprite.performanceStopped && sprite.actionAtlas?.ready) return sprite.performanceAction.hasBlink;
+    return Boolean((sprite.stillAtlas?.ready && sprite.performanceStill.hasBlink) ||
+      loadedFaces.has(sprite.face?.get('closed-0')));
+  }
 
   function portraitAtlas(entry) {
     if (!entry) return null;
@@ -164,6 +167,7 @@ export function createStage(root, catalog) {
       pendingFaces.delete(file);
       loadedFaces.add(file);
       refreshFaces(performance.now());
+      scheduleFaces();
     }, { once: true });
     image.src = file;
   }
@@ -174,12 +178,7 @@ export function createStage(root, catalog) {
     const textMouth = textActive ? textSpeech.shape() : 0;
     for (const [id, sprite] of sprites) {
       const { face, blink, still, layer, base } = sprite;
-      let eyes = 'open';
-      if (canBlink(sprite) && enabled) {
-        const frame = Math.floor((now - blink.since) * portraitFrameRate / 1000);
-        if (frame > blink.at + blink.pattern.duration) blink.at = nextBlinkFrame(frame, blink.pattern);
-        eyes = eyesAtFrame(frame, blink.at, blink.pattern);
-      }
+      const eyes = blink?.clock?.(now, enabled && canBlink(sprite)) ?? 'open';
       const mouth = id === voice?.actor ? voiceMouth : id === textSpeech?.actor ? textMouth : 0;
       const legacyMouth = id === voice?.actor ? mouth : [0, 2, 5][mouth];
       const selected = face && (!sprite.detailedStill || eyes !== 'open' || legacyMouth !== 0)
@@ -279,10 +278,9 @@ export function createStage(root, catalog) {
         sprite.key = '';
         stopAction(sprite);
       }
-      if (sprite.blink?.index !== actor.blink) {
-        const pattern = blinkPatterns[actor.blink];
-        sprite.blink = { index: actor.blink, pattern, since: performance.now(),
-          at: pattern ? nextBlinkFrame(0, pattern) : Infinity };
+      if (!sprite.blink || sprite.blink.index !== actor.blink || sprite.blink.cue !== cue) {
+        const duration = blinkDurations[actor.blink];
+        sprite.blink = { index: actor.blink, cue, clock: duration ? createBlinkClock(duration) : null };
       }
       if (sprite.face !== actor.face) {
         sprite.face = actor.face;
@@ -403,5 +401,12 @@ export function createStage(root, catalog) {
     }
   }
 
-  return { render, prepare };
+  function setBlinkVisible(visible) {
+    if (blinkVisible === visible) return;
+    blinkVisible = visible;
+    refreshFaces(performance.now());
+    scheduleFaces();
+  }
+
+  return { render, prepare, setBlinkVisible };
 }

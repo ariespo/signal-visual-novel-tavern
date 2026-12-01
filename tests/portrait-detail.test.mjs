@@ -61,3 +61,15 @@ test('paints the corresponding eye and mouth patch without replacing the portrai
     ['draw', 65, 0, 30, 28, 43, 9, 30, 28],
   ]);
 });
+
+test('uses the neutral blink atlas for middle and far portraits without changing their framing', async () => {
+  const catalog = setup(async () => detailed);
+  await catalog.requestPerformance(...identity, 'close');
+  const actors = [
+    { ...near.actors[0], id: 'middle', halfBody: false, highDetail: true, scale: 1.5, y: 146 },
+    { ...near.actors[0], id: 'far', halfBody: false, scale: 1, y: 100 },
+  ];
+  const visible = resolveStageFrame({ actors }, catalog).actors;
+  assert.deepEqual(visible.map(actor => [actor.scale, actor.y, actor.anchorOffset]), [[1.5, 146, 0], [1, 100, 0]]);
+  assert.ok(visible.every(actor => actor.performanceStill.hasBlink && actor.face === null));
+});

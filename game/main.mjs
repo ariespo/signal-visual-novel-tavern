@@ -321,7 +321,12 @@ function setImage(element, source) {
   element.hidden = false;
 }
 
+function syncBlinkVisibility() {
+  presentation.setBlinkVisible(gameVisible && !document.hidden && !storyScreen.hidden && !linePending && !currentDialog());
+}
+
 function syncStage() {
+  syncBlinkVisibility();
   if (linePending) return;
   presentation.render(activeStory[progress.id], {
     cue: stageCue,
@@ -332,6 +337,7 @@ function syncStage() {
     textSpeech: stageTextSpeech,
   });
 }
+document.addEventListener('visibilitychange', syncBlinkVisibility);
 reducedMotion.addEventListener('change', () => {
   if (!storyScreen.hidden) {
     background.show(sceneImage(activeStory[progress.id].scene), { animate: !settings.reduceMotion && !reducedMotion.matches });
@@ -466,6 +472,7 @@ async function renderLine(instant = false) {
   const image = sceneImage(node.scene);
   if (!background.ready(image)) {
     linePending = true;
+    syncBlinkVisibility();
     await background.show(image, { animate: !instant && !settings.reduceMotion && !reducedMotion.matches });
     if (cue !== stageCue || storyScreen.hidden) return;
   }
@@ -656,6 +663,7 @@ function refreshDialogState() {
   $('system').setAttribute('aria-expanded', String($('system-dialog').open));
   $('phone').setAttribute('aria-expanded', String($('phone-dialog').open));
   syncAudio();
+  syncBlinkVisibility();
   if (stageTextSpeech) {
     stageTextSpeech.pause(!gameVisible || Boolean(currentDialog()));
     syncStage();

@@ -1,14 +1,7 @@
 import { assetUrl } from './asset-url.mjs';
-// E-mote eyeControl pattern IDs and the authored face_talk sample positions.
+// E-mote eyeControl pattern durations and the authored face_talk sample positions.
 export const portraitFrameRate = 60;
-export const blinkPatterns = [
-  null,
-  { duration: 6, min: 10, max: 120 },
-  { duration: 8, min: 120, max: 240 },
-  { duration: 16, min: 30, max: 180 },
-  { duration: 24, min: 30, max: 200 },
-  { duration: 48, min: 120, max: 400 },
-];
+export const blinkDurations = [0, 6, 8, 16, 24, 48];
 const mouthSamples = [0, 1, 2, 3, 4, 5];
 const faceStyles = new Map([['kurisu/c-lab-coat', 'kurisu'], ['mayuri/b', 'mayuri']]);
 
@@ -35,14 +28,25 @@ export function createNativeFaceCatalog(localFiles) {
   };
 }
 
-export function nextBlinkFrame(frame, pattern, random = Math.random) {
-  return frame + pattern.min + Math.floor(random() * (pattern.max - pattern.min + 1));
-}
+export function createBlinkClock(duration, random = Math.random) {
+  const closedMs = duration * .375 * 1000 / portraitFrameRate;
+  let nextBlink;
+  let closedUntil = 0;
+  const wait = () => 2000 + random() * 2000;
 
-export function eyesAtFrame(frame, start, pattern) {
-  if (!pattern) return 'open';
-  const offset = frame - start;
-  return offset >= pattern.duration * .3125 && offset < pattern.duration * .6875 ? 'closed' : 'open';
+  return (now, active) => {
+    if (!active || !closedMs) {
+      nextBlink = undefined;
+      closedUntil = 0;
+      return 'open';
+    }
+    if (nextBlink === undefined) nextBlink = now + wait();
+    else if (now >= nextBlink) {
+      closedUntil = now + closedMs;
+      nextBlink = now + wait();
+    }
+    return now < closedUntil ? 'closed' : 'open';
+  };
 }
 
 // Original envplayer.nut flatVols sums nonoverlapping three-frame groups.
