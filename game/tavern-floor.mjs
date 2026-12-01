@@ -105,7 +105,7 @@ export function readLatestTavernStatData() {
     for (let end = last; end >= 0; end -= 50) {
       const start = Math.max(0, end - 49);
       const range = start === end ? end : `${start}-${end}`;
-      const floors = getChatMessages(range, { hide_state: 'unhidden' })
+      const floors = getChatMessages(range)
         .filter(floor => !floor?.is_hidden && (floor?.role === 'assistant' || floor?.role === 'user') &&
           Number.isSafeInteger(floor.message_id) && floor.message_id >= start && floor.message_id <= end)
         .sort((a, b) => b.message_id - a.message_id);

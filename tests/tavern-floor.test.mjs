@@ -129,14 +129,14 @@ test('reads the latest attached stat_data independently of the replayed floor', 
   addGlobals(t, {
     getCurrentMessageId: () => 0,
     getLastMessageId: () => 8,
-    getChatMessages: (range, options) => {
-      requests.push([range, options]);
+    getChatMessages: (range, { hide_state = 'all' } = {}) => {
+      requests.push(range);
       return [
-        { message_id: 5, role: 'assistant', data: { stat_data: settled, schema: 'not part of state' } },
-        { message_id: 8, role: 'user', data: {} },
+        { message_id: 5, role: 'assistant', is_hidden: false, data: { stat_data: settled, schema: 'not part of state' } },
+        { message_id: 8, role: 'user', is_hidden: false, data: {} },
         { message_id: 7, role: 'assistant', message: '<VNPlay>まだストリーミング', data: latestData },
         { message_id: 6, role: 'assistant', is_hidden: true, data: { stat_data: { hidden: true } } },
-      ];
+      ].filter(record => hide_state === 'all' || (hide_state === 'hidden') === record.is_hidden);
     },
   });
   assert.deepEqual(readLatestTavernStatData(), settled);
@@ -144,7 +144,7 @@ test('reads the latest attached stat_data independently of the replayed floor', 
   assert.deepEqual(readLatestTavernStatData(), hydrated);
   latestData = { stat_data: {}, delta_data: { 角色: '下个流式候选还没写入' } };
   assert.deepEqual(readLatestTavernStatData(), settled);
-  assert.deepEqual(requests, Array.from({ length: 3 }, () => ['0-8', { hide_state: 'unhidden' }]));
+  assert.deepEqual(requests, ['0-8', '0-8', '0-8']);
 });
 
 test('uses the fullscreen latest state gateway on each read and clears its prior value when the chat changes', (t) => {

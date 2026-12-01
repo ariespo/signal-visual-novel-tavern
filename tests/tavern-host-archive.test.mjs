@@ -11,7 +11,7 @@ function fixture(overrides = {}) {
   const state = { chatId: 'Main', latest: 5, busy: false, messages: [
     reply(3, scene),
     reply(2, vnplay('旁白|已经隐藏。'), { is_hidden: true }),
-    reply(0, opening),
+    reply(0, opening, { is_hidden: false }),
     reply(4, vnplay('旁白|玩家输入。'), { role: 'user' }),
     reply(1, vnplay('旁白|系统说明。'), { role: 'system' }),
     reply(5, vnplay('场景|设备室')),
@@ -22,7 +22,13 @@ function fixture(overrides = {}) {
     getLastMessageId: () => state.latest,
     getChatMessages: (request, filter) => {
       calls.push(['read', request, filter]);
-      return typeof request === 'number' ? state.messages.filter(record => record.message_id === request) : state.messages;
+      const { role = 'all', hide_state = 'all' } = filter ?? {};
+      // TavernHelper compares the visibility filter strictly against the native flag.
+      return state.messages.filter(record =>
+        (typeof request !== 'number' || record.message_id === request) &&
+        (role === 'all' || record.role === role) &&
+        (hide_state === 'all' || (hide_state === 'hidden') === record.is_hidden),
+      );
     },
     isBusy: () => state.busy,
     runSlash: async command => {
@@ -37,7 +43,7 @@ function fixture(overrides = {}) {
   return { state, calls, ...controller };
 }
 
-test('lists playable assistant floors in ID order and preserves each raw reply', () => {
+test('lists playable assistant floors in ID order even when a generated reply has no visibility flag', () => {
   const { getArchive, getLatestMessageId, calls } = fixture();
   assert.equal(getLatestMessageId(), 5);
   assert.deepEqual(calls, []);
@@ -60,13 +66,13 @@ test('rejects stale, hidden, player, malformed and unplayable floors before bran
 test('allows selecting floor zero when it is the only floor', async () => {
   const { getArchive, branch, state, calls } = fixture();
   state.latest = 0;
-  state.messages = [reply(0, opening)];
+  state.messages = [reply(0, opening, { is_hidden: false })];
   assert.deepEqual(getArchive().entries, [{ messageId: 0, text: opening }]);
   assert.deepEqual(await branch('Main', 0, opening), { newChatId: 'Main - Branch #1' });
   assert.deepEqual(calls.filter(([name]) => name === 'slash'), [['slash', '/branch-create 0']]);
 });
 
-test('awaits native branch opening and confirms the destination is the exact selected floor', async () => {
+test('branches from a generated reply without a visibility flag and verifies the exact destination', async () => {
   const { branch, calls } = fixture();
   assert.deepEqual(await branch('Main', 3, scene), { newChatId: 'Main - Branch #1' });
   assert.deepEqual(calls.filter(([name]) => name === 'slash'), [['slash', '/branch-create 3']]);

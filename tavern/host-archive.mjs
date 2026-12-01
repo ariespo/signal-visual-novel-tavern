@@ -1,6 +1,6 @@
 import { compileTavernFloor } from '../game/tavern-floor.mjs';
 
-const assistantFilter = { role: 'assistant', hide_state: 'unhidden' };
+const assistantFilter = { role: 'assistant' };
 
 function isPlayableAssistantFloor(record) {
   return record?.role === 'assistant' && !record.is_hidden &&

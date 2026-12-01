@@ -218,7 +218,8 @@ function latestFloor(after = -1) {
     for (let end = last; end > after; end -= 50) {
       const start = Math.max(after + 1, end - 49);
       const range = start === end ? end : `${start}-${end}`;
-      const messages = getChatMessages(range, { role: 'assistant', hide_state: 'unhidden' });
+      // TavernHelper's visibility filter drops replies with an omitted is_system flag.
+      const messages = getChatMessages(range, { role: 'assistant' });
       const floor = findPlayableTavernFloor(messages);
       if (floor?.messageId > after) return floor;
     }
