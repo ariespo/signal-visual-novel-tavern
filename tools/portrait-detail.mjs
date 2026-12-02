@@ -18,10 +18,10 @@ function cueFor(characters, params) {
       (action && !actions.some(entry => entry.durationMs > 0 && (entry.id === action ||
         (action === 'nod' && entry.label === 'うん'))))) return null;
   const stem = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
-  const revised = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
+  const suzuhaB = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
   const detail = params.get('detail');
   const tight = detail === 'tight';
-  return { cue, detail, stem: stem + (revised ? '-brow-v1' : '') + (tight ? '-tight-v1' : '') };
+  return { cue, detail, stem: stem + (suzuhaB ? '-face-v2' : '') + (tight ? '-tight-v1' : '') };
 }
 
 async function cached(output, { cue, stem, detail }) {
@@ -69,6 +69,7 @@ function render(options, { cue, detail }) {
     const { output } = options;
     const child = spawn(options.python, ['-B', script, '--helpers', options.helpers,
       '--models', options.models, '--lib', options.library, '--renderer', options.renderer,
+      '--suzuha-face-v2',
       '--output', output, ...(detail === 'tight' ? ['--tight'] : []), '--cue', ...cue], {
       cwd: output, stdio: 'ignore', windowsHide: true,
       env: { ...process.env, TEMP: output, TMP: output, TMPDIR: output },

@@ -15,6 +15,7 @@ TIGHT_SIZE = 7168
 TIGHT_VIEWPORT = (4096, 2560)
 VIEWPORT = (SIZE, SIZE)
 ATLAS_SIZE = 4096
+SUZUHA_CACHE_REVISION = 'brow-v1'
 
 
 def changed_bounds(reference, sample, *, face=False):
@@ -31,17 +32,80 @@ def sample_at(source, frame, state):
     return Image.frombytes('RGBA', VIEWPORT, pixels, 'raw', 'BGRA')
 
 
-def has_red_smile_eyebrows(actor, variant):
+def has_suzuha_b_face_placeholders(actor, variant):
     return actor == 'suzuha' and variant in ('b', 'b-4')
 
 
 def detail_stem(actor, variant, expression, action):
     name = f'performance-{actor}-{variant}-{expression or "default"}-{action or "still"}'
-    if has_red_smile_eyebrows(actor, variant):
-        name += '-brow-v1'
+    if has_suzuha_b_face_placeholders(actor, variant):
+        name += '-' + SUZUHA_CACHE_REVISION
     if SIZE == TIGHT_SIZE:
         name += '-tight-v1'
     return name
+
+
+def smile_model(model, expression, work, compiler, invoke):
+    prefix, _, timeline = expression.partition('-')
+    if prefix != 'timeline' or not timeline.isdigit():
+        return model
+    metadata_path = next(model.parent.glob('*.psb.decompressed.json'))
+    document = json.loads(metadata_path.read_text(encoding='utf-8-sig'))
+    cue = document['metadata']['timelineControl'][int(timeline)]
+    if not cue['label'].startswith(('喜ぶ', '楽しい')) or not any(
+        frame.get('content') and frame['content']['value'] == 30
+        for track in cue['variableList'] if track['label'] == 'face_mouth'
+        for frame in track['frameList']
+    ):
+        return model
+
+    # The driver's talk controller samples B's default mouth. B's separate smile
+    # slots contain red stand-ins. For this cue, feed the matching A outfit's
+    # smile through the default slots so B's native motion and apertures still work.
+    repaired = work / 'suzuha-smile.psb'
+    if repaired.is_file():
+        return repaired
+    donor_directory = model.parent.with_name('a-2' if model.parent.name == 'b-4' else 'a')
+    donor_path = next(donor_directory.glob('*.psb.decompressed.json'))
+    donor = json.loads(donor_path.read_text(encoding='utf-8-sig'))
+    donor_resources = json.loads(donor_path.with_suffix('.resx.json').read_text(encoding='utf-8-sig'))
+    resources = json.loads(metadata_path.with_suffix('.resx.json').read_text(encoding='utf-8-sig'))
+    for group in ('Resources', 'ExtraResources'):
+        resources[group] = {key: str(model.parent / path) for key, path in resources[group].items()}
+
+    texture = 'tex#000-texture.png'
+    donor_texture = next(path for path in donor_resources['Resources'].values() if path.endswith(texture))
+    target_key = next(key for key, path in resources['Resources'].items() if path.endswith(texture))
+    with Image.open(donor_directory / donor_texture) as source, Image.open(resources['Resources'][target_key]) as image:
+        atlas = image.convert('RGBA')
+        for donor_id, target_id in (('0007', '0000'), ('0008', '0002')):
+            region = icon_bounds(document, target_id)
+            mask_bounds = visible_bounds(atlas.crop(region))
+            donor_mouth = source.crop(icon_bounds(donor, donor_id)).convert('RGBA')
+            left, top, right, bottom = mask_bounds
+            mouth = Image.new('RGBA', (region[2] - region[0], region[3] - region[1]))
+            mouth.paste(donor_mouth.crop(visible_bounds(donor_mouth)).resize(
+                (right - left, bottom - top), Image.Resampling.LANCZOS,
+            ), (left, top))
+            atlas.paste(mouth, region)
+        atlas.save(work / 'suzuha-smile.png')
+
+    resources['Resources'][target_key] = 'suzuha-smile.png'
+    model_json = repaired.with_suffix('.json')
+    model_json.write_bytes(metadata_path.read_bytes())
+    model_json.with_suffix('.resx.json').write_text(json.dumps(resources, ensure_ascii=False), encoding='utf-8')
+    invoke([compiler, '-e', 'utf-8', '-v', 4, '-ns', '-O0', '-o', repaired, model_json], work)
+    return repaired
+
+
+def icon_bounds(document, icon):
+    data = document['source']['tex#000']['icon'][icon]
+    left, top, width, height = (int(data[name]) for name in ('left', 'top', 'width', 'height'))
+    return left, top, left + width, top + height
+
+
+def visible_bounds(image):
+    return image.getchannel('A').point(lambda alpha: alpha if alpha >= 8 else 0).getbbox()
 
 
 def pack_detail(output, sources, actor, variant, cue, count, **_):
@@ -133,7 +197,7 @@ def path_arg(value):
 
 
 def main():
-    global SIZE, VIEWPORT
+    global SIZE, VIEWPORT, SUZUHA_CACHE_REVISION
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ('helpers', 'models', 'lib', 'renderer', 'output'):
         parser.add_argument(f'--{flag}', required=True, type=path_arg)
@@ -141,6 +205,7 @@ def main():
     source.add_argument('--cue', nargs=4, metavar=('CHARACTER', 'VARIANT', 'EXPRESSION', 'ACTION'))
     source.add_argument('--catalog', type=path_arg, help='Warm the neutral close-up of every model in this catalog.')
     parser.add_argument('--tight', action='store_true', help='Sample the upper portrait viewport at solo close-up resolution.')
+    parser.add_argument('--suzuha-face-v2', action='store_true', help='Use the current bridge’s atlas cache names.')
     if sys.platform != 'win32':
         parser.error('The E-mote rendering tool requires Windows')
     args = parser.parse_args()
@@ -148,6 +213,8 @@ def main():
         parser.error('Output must be on the I: drive')
     if args.tight:
         SIZE, VIEWPORT = TIGHT_SIZE, TIGHT_VIEWPORT
+    if args.suzuha_face_v2:
+        SUZUHA_CACHE_REVISION = 'face-v2'
 
     # Read the existing model/timeline and arm-isolation pipeline without writing to that checkout.
     sys.dont_write_bytecode = True
@@ -157,8 +224,11 @@ def main():
     invoke = original.invoke
 
     def invoke_detail(command, cwd):
-        model_directory = Path(command[1]).parent
-        if has_red_smile_eyebrows(model_directory.parent.name, model_directory.name):
+        model = Path(command[1])
+        model_directory = model.parent
+        if has_suzuha_b_face_placeholders(model_directory.parent.name, model_directory.name):
+            if args.cue and args.cue[2]:
+                command[1] = smile_model(model, args.cue[2], cwd, args.lib.parent / 'PsBuild.exe', invoke)
             command = [*command, '--neutral-smile-eyebrows']
         if args.tight:
             command = [*command, '--tight-crop']
