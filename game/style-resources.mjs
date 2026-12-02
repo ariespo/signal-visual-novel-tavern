@@ -8,7 +8,8 @@ export const styleSheets = [
   "native-story-pages.css",
   "native-archive-pages.css",
   "native-discovery-pages.css",
-  "tavern-reader.css"
+  "tavern-reader.css",
+  "tavern-status-hud.css"
 ];
 
 export const styleMedia = [

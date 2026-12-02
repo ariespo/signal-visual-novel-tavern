@@ -19,15 +19,21 @@ function cueFor(characters, params) {
         (action === 'nod' && entry.label === 'うん'))))) return null;
   const stem = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
   const revised = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
-  return { cue, stem: revised ? stem + '-brow-v1' : stem };
+  const detail = params.get('detail');
+  const tight = detail === 'tight';
+  return { cue, detail, stem: stem + (revised ? '-brow-v1' : '') + (tight ? '-tight-v1' : '') };
 }
 
-async function cached(output, { cue, stem }) {
+async function cached(output, { cue, stem, detail }) {
   try {
     const entry = await readJson(join(output, stem + '.json'));
     const [character, variant, expression, action] = cue;
+    const validSize = detail === 'tight'
+      ? entry.width === 4096 && entry.height === 2560 && entry.crop?.size === 7168 &&
+        entry.crop.left === 1536 && entry.crop.top === 0
+      : entry.width === 2304 && entry.height === 2304 && !entry.crop;
     if (entry.character !== character || entry.variant !== variant || entry.expression !== expression ||
-        entry.action !== action || entry.width !== 2304 || entry.height !== 2304 || !entry.frames?.length) return null;
+        entry.action !== action || entry.detail !== detail || !validSize || !entry.frames?.length) return null;
     const locate = async name => {
       if (!pageName.test(name) || !name.startsWith(stem) ||
           !/^(?:-p[1-9][0-9]*)?\.webp$/.test(name.slice(stem.length))) throw new Error('Invalid atlas page');
@@ -36,7 +42,7 @@ async function cached(output, { cue, stem }) {
     };
     const src = await locate(entry.src);
     const pages = entry.pages && await Promise.all(entry.pages.map(async page => ({ ...page, src: await locate(page.src) })));
-    return { ...entry, src, ...(pages && { pages }), detail: 'close' };
+    return { ...entry, src, ...(pages && { pages }) };
   } catch {
     return null;
   }
@@ -58,12 +64,12 @@ async function configuration(root, output) {
   return { ...options, characters, output: physicalOutput };
 }
 
-function render(options, cue) {
+function render(options, { cue, detail }) {
   return new Promise(resolve => {
     const { output } = options;
     const child = spawn(options.python, ['-B', script, '--helpers', options.helpers,
       '--models', options.models, '--lib', options.library, '--renderer', options.renderer,
-      '--output', output, '--cue', ...cue], {
+      '--output', output, ...(detail === 'tight' ? ['--tight'] : []), '--cue', ...cue], {
       cwd: output, stdio: 'ignore', windowsHide: true,
       env: { ...process.env, TEMP: output, TMP: output, TMPDIR: output },
     });
@@ -94,16 +100,17 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
     async load(params, head) {
       config ??= configuration(root, output).catch(() => null);
       const options = await config;
-      if (params.size === 1) return { status: 200, value: { available: Boolean(options) } };
+      if (params.size === 1) return { status: 200, value: options
+        ? { available: true, tight: true } : { available: false } };
       if (!options) return { status: 200, value: null };
       const request = cueFor(options.characters, params);
       if (!request) return { status: 400, value: null };
-      const { stem, cue } = request;
+      const { stem } = request;
       const existing = await cached(output, request);
       if (existing || head) return { status: 200, value: existing };
       if (!pending.has(stem)) {
         if (pending.size >= 16) return { status: 503, value: null };
-        const job = tail.then(async () => (await render(options, cue)) ? cached(output, request) : null)
+        const job = tail.then(async () => (await render(options, request)) ? cached(output, request) : null)
           .catch(() => null).finally(() => pending.delete(stem));
         pending.set(stem, job);
         tail = job;

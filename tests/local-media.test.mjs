@@ -221,6 +221,7 @@ test('routes high-detail requests to the local renderer and rejects unknown deta
     assert.equal(availability.status, 200);
     assert.deepEqual(JSON.parse(availability.body), { available: false });
     assert.equal((await httpRequest(path + '&' + portraitQuery, { headers, server })).status, 200);
+    assert.equal((await httpRequest('/portrait-performance?detail=tight&' + portraitQuery, { headers, server })).status, 200);
     assert.equal((await httpRequest('/portrait-performance?detail=other&' + portraitQuery, { headers, server })).status, 400);
     assert.equal((await httpRequest('/assets/portrait-detail/performance-unknown.webp', { headers, server })).status, 404);
     assert.equal(upstreamRequests.length, count);

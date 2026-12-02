@@ -1,0 +1,120 @@
+.tavern-status-hud {
+  position: absolute;
+  z-index: 2100;
+  inset-block-start: max(clamp(.32rem, .68cqw, 1.05rem), env(safe-area-inset-top, 0px));
+  inset-inline-start: max(clamp(.32rem, .68cqw, 1.05rem), env(safe-area-inset-left, 0px));
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(.12rem, .27cqw, .45rem);
+  max-inline-size: calc(100% - max(.68rem, 1.6cqw));
+  color: #f2f3eb;
+  font: 600 clamp(.68rem, .82cqw, 1.2rem)/1.15 "Microsoft YaHei UI", sans-serif;
+  pointer-events: none;
+}
+
+.tavern-status-calendar {
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 1 auto;
+  gap: clamp(.25rem, .48cqw, .75rem);
+  min-inline-size: clamp(6.15rem, 8.65cqw, 13rem);
+  max-inline-size: min(51cqw, 21rem);
+  min-block-size: clamp(2.55rem, 3.65cqw, 5.7rem);
+  padding: .21em clamp(.55rem, .84cqw, 1.34rem) .3em;
+  color: #172529;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  filter: drop-shadow(0 .18rem .26rem #04090abf);
+}
+
+.tavern-status-calendar::before,
+.tavern-status-calendar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.tavern-status-calendar::before {
+  inset: 6% 3%;
+  clip-path: polygon(0 14%, 6% 0, 93% 0, 100% 17%, 100% 79%, 88% 100%, 2% 100%, 0 92%);
+  background: #e5e8d9;
+}
+
+.tavern-status-calendar::after {
+  background: url("./assets/status-hud-plate.webp") center / 100% 100% no-repeat;
+}
+
+.tavern-status-date {
+  overflow: hidden;
+  color: #172529;
+  font: 800 clamp(1.62rem, 2.45cqw, 3.85rem)/.98 Bahnschrift, "Arial Narrow", system-ui, sans-serif;
+  letter-spacing: -.085em;
+  text-overflow: ellipsis;
+}
+
+.tavern-status-free-date {
+  font: 750 clamp(.85rem, 1.27cqw, 1.8rem)/1.18 "Microsoft YaHei UI", sans-serif;
+  letter-spacing: 0;
+}
+
+.tavern-status-clock-stack {
+  display: grid;
+  justify-items: start;
+  gap: clamp(.09rem, .12cqw, .2rem);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tavern-status-weekday {
+  padding: .15em .28em .13em;
+  border-inline-start: .16em solid #ae4a78;
+  background: #1c2a2b;
+  color: #f2efe0;
+  font: 750 clamp(.62rem, .73cqw, 1.08rem)/1.05 Bahnschrift, system-ui, sans-serif;
+  letter-spacing: .045em;
+}
+
+.tavern-status-clock {
+  overflow: hidden;
+  max-inline-size: 100%;
+  color: #274345;
+  font: 750 clamp(.65rem, .76cqw, 1.13rem)/1 Bahnschrift, "Microsoft YaHei UI", sans-serif;
+  text-overflow: ellipsis;
+}
+
+.tavern-status-time-only .tavern-status-clock {
+  font-size: clamp(1.02rem, 1.38cqw, 2rem);
+}
+
+.tavern-status-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .23em .75em;
+  min-inline-size: 0;
+  max-inline-size: min(49cqw, 25rem);
+  margin: clamp(.15rem, .32cqw, .52rem) 0 0;
+  padding: .38em 1.03em .37em .69em;
+  border-inline-start: max(1px, .12cqw) solid #6bc3b9;
+  clip-path: polygon(0 0, calc(100% - .66em) 0, 100% .66em, 100% 100%, 0 100%);
+  background: linear-gradient(100deg, #17282bf5, #121b20f2 76%, #1a2630f5);
+  box-shadow: inset 0 1px #b7cbc2a0, inset 0 -1px #84546c87;
+}
+
+.tavern-status-details dd {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tavern-status-route { color: #a6d7cc; }
+.tavern-status-funds { color: #f4e3be; font-variant-numeric: tabular-nums; }
+.tavern-status-location-field { grid-column: 1 / -1; }
+
+@container (max-width: 430px) {
+  .tavern-status-details { max-inline-size: 58cqw; }
+}

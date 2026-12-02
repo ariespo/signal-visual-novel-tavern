@@ -54,11 +54,14 @@ const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 40
 
 function normalizePerformance(entry, assetUrl) {
   if (!entry) return null;
-  const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame } = entry;
+  const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop } = entry;
   if (![character, variant, expression, action].every(value => typeof value === 'string') ||
       !character || !variant || !Number.isInteger(durationMs) || (action ? durationMs <= 0 : durationMs !== 0) ||
       !dimension(width) || !dimension(height) || !Array.isArray(frames) || !frames.length ||
-      (!action && frames.length !== 1) || (detail && detail !== 'close')) return null;
+      (!action && frames.length !== 1) || !['', 'close', 'tight'].includes(detail)) return null;
+  if (detail === 'tight'
+    ? crop?.size !== 7168 || crop.top !== 0 || !Number.isInteger(crop.left) || crop.left * 2 + width !== crop.size
+    : Boolean(crop)) return null;
   const looping = loopStartFrame != null || loopEndFrame != null;
   if (looping && (!action || !Number.isInteger(loopStartFrame) || !Number.isInteger(loopEndFrame) ||
       loopStartFrame < 0 || loopStartFrame >= loopEndFrame || loopEndFrame > frames.length)) return null;
@@ -78,14 +81,15 @@ function normalizePerformance(entry, assetUrl) {
         frame.blink.every(tile => tile === null || validTile(tile, page))));
   })) return null;
   return {
-    src: assetUrl(pages[0].src), pages: pages.map(page => ({ src: assetUrl(page.src) })),
-    detail, width, height, durationMs, frames, loopStartFrame, loopEndFrame,
+    src: assetUrl(pages[0].src), pages: pages.map(page => ({ ...page, src: assetUrl(page.src) })),
+    detail, width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop,
     hasBlink: frames.some(frame => frame.blink?.some(Boolean)),
   };
 }
 
 export function createStageCatalog({
-  local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance, detailAvailable = false,
+  local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance,
+  detailAvailable = false, tightDetailAvailable = false,
 } = {}) {
   const getLocal = (name) => local.includes(name) ? assetUrl('/assets/local/' + name) : '';
   const detailPortrait = (character, variant, state) => getLocal(`close-${character}-${variant}-${state}.webp`);
@@ -100,7 +104,8 @@ export function createStageCatalog({
   const requests = new Map();
   function canLoadPerformance(character, variant, expression, action, detail = '') {
     const model = groups.get(character)?.variants.get(variant);
-    return Boolean((!detail || (detail === 'close' && detailAvailable)) && loadPerformance && model?.installed &&
+    return Boolean((!detail || (detail === 'close' && detailAvailable) || (detail === 'tight' && tightDetailAvailable)) &&
+      loadPerformance && model?.installed &&
       (!expression || model.actions.get(expression)?.staticState) &&
       (!action || (model.actions.has(action) && !model.actions.get(action).staticState)));
   }
@@ -195,7 +200,8 @@ export function createStageCatalog({
   return {
     characters: groups, effects: registeredEffects, detailPortrait, findPerformance, requestPerformance,
     awaitingPerformance: (...cue) => canLoadPerformance(...cue) && requests.get(performanceKey(...cue)) !== null,
-    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, nativeFace: createNativeFaceCatalog(local),
+    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, tightDetailAvailable,
+    nativeFace: createNativeFaceCatalog(local),
   };
 }
 
@@ -203,17 +209,25 @@ function inRange(value, fallback, min, max) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-export function selectPortraitPerformance(catalog, character, variant, expression, action, detail, minimumDetail = false) {
+export function lowerPortraitDetail(detail) {
+  return detail === 'tight' ? 'close' : '';
+}
+
+export function selectPortraitPerformance(catalog, character, variant, expression, action, detail, minimumDetail = '') {
   const exact = catalog.findPerformance(character, variant, expression, action, detail);
-  if (exact || !detail || minimumDetail) return exact;
-  return catalog.findPerformance(character, variant, expression, action);
+  if (exact || !detail || detail === minimumDetail) return exact;
+  return selectPortraitPerformance(catalog, character, variant, expression, action,
+    lowerPortraitDetail(detail), minimumDetail);
 }
 
 export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
   const actors = [];
   const closeActors = [];
   const taken = new Set();
-  for (const [index, actor] of (directions.actors ?? []).entries()) {
+  const authoredActors = directions.actors ?? [];
+  const closeIds = new Set(authoredActors.filter(actor => actor?.halfBody && actor.id &&
+    catalog.characters.get(actor.character)?.variants.size).map(actor => actor.id));
+  for (const [index, actor] of authoredActors.entries()) {
     if (!actor?.id || taken.has(actor.id)) continue;
     const variants = catalog.characters.get(actor.character)?.variants;
     const variant = variants?.get(actor.variant) ?? variants?.values().next().value;
@@ -225,16 +239,21 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const gesture = action && !action.staticState ? action : null;
     const blink = Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3;
     const highDetail = actor.highDetail || actor.halfBody;
-    const detail = actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
+    // At shallower or custom vertical positions the stage may expose more than the upper crop.
+    const tight = actor.halfBody && catalog.tightDetailAvailable && closeIds.size <= 2 &&
+      actor.scale >= 2.65 && (actor.y ?? 100) >= 100;
+    const detail = tight ? 'tight'
+      : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
     const route = [actor.character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
     const performanceAction = motion && gesture
-      ? selectPortraitPerformance(catalog, ...route, gesture.id, detail, Boolean(performanceStill?.detail)) : null;
+      ? selectPortraitPerformance(catalog, ...route, gesture.id, detail, performanceStill?.detail) : null;
     const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
     // Imported timeline and selector previews are rendered at 448 px for the catalog.
     const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
     // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
     const pending = !performanceAction && gesture && (catalog.awaitingPerformance(...route, gesture.id, detail) ||
+      (detail === 'tight' && !performanceStill?.crop && catalog.awaitingPerformance(...route, gesture.id, 'close')) ||
       (!performanceStill?.detail && catalog.awaitingPerformance(...route, gesture.id)));
     let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
     if (playing && highDetail) {

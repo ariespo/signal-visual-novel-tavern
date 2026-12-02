@@ -13,15 +13,25 @@ using FreeMote;
 
 internal static class RenderPortraitDetail
 {
+    private const int TightWidth = 4096;
+    private const int TightHeight = 2560;
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool SetDllDirectory(string directory);
 
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length < 5 || args.Length > 7 || (args.Length >= 6 && args[5] != "--mouth")
-            || (args.Length == 7 && args[6] != "--neutral-smile-eyebrows"))
+        if (args.Length < 5 || args.Length > 8 || (args.Length >= 6 && args[5] != "--mouth"))
             return 2;
+        bool useNeutralSmileEyebrows = false;
+        bool tightCrop = false;
+        for (int index = 6; index < args.Length; index++)
+        {
+            if (args[index] == "--neutral-smile-eyebrows") useNeutralSmileEyebrows = true;
+            else if (args[index] == "--tight-crop") tightCrop = true;
+            else return 2;
+        }
         string libraryDir = args[2];
         AppDomain.CurrentDomain.AssemblyResolve += (sender, eventArgs) =>
         {
@@ -33,7 +43,7 @@ internal static class RenderPortraitDetail
         try
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
-                args.Length >= 6, args.Length == 7);
+                args.Length >= 6, useNeutralSmileEyebrows, tightCrop);
         }
         catch (Exception error)
         {
@@ -49,13 +59,15 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        bool useNeutralSmileEyebrows)
+        bool useNeutralSmileEyebrows, bool tightCrop)
     {
+        int width = tightCrop ? TightWidth : size;
+        int height = tightCrop ? TightHeight : size;
         var renderWindow = new NativeWindow();
-        renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = size, Height = size });
+        renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = width, Height = height });
         try
         {
-            using (var emote = new Emote(renderWindow.Handle, size, size, true))
+            using (var emote = new Emote(renderWindow.Handle, width, height, true))
             {
                 emote.EmoteInit();
                 var player = emote.CreatePlayer("Portrait", modelFile);
@@ -67,7 +79,8 @@ internal static class RenderPortraitDetail
                 if (float.IsNaN(scale) || float.IsInfinity(scale) || scale <= 0)
                     throw new InvalidDataException("The model profile has no usable bounds.");
                 player.SetScale(scale, 0, 0);
-                player.SetCoord(-(left + right) * scale / 2f, -(top + bottom) * scale / 2f);
+                // The tight viewport keeps the virtual model scale but covers only its centered upper band.
+                player.SetCoord(-(left + right) * scale / 2f, -(top + bottom) * scale / 2f + (size - height) / 2f);
                 player.SetSmoothing(true);
                 player.Show();
                 var defaults = new Dictionary<string, float>();
@@ -137,12 +150,12 @@ internal static class RenderPortraitDetail
                     if (frameCount == 1)
                     {
                         Advance(emote, int.Parse(columns[5], CultureInfo.InvariantCulture), updateSelectors);
-                        SaveSample(emote, player, timelineDirectory, "000", size, sampleMouth, useNeutralSmileEyebrows);
+                        SaveSample(emote, player, timelineDirectory, "000", width, height, sampleMouth, useNeutralSmileEyebrows);
                         continue;
                     }
                     for (int frame = 0; frame < frameCount; frame++)
                     {
-                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), size, sampleMouth, useNeutralSmileEyebrows);
+                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, sampleMouth, useNeutralSmileEyebrows);
                         Advance(emote, 4, updateSelectors);
                     }
                 }
@@ -230,12 +243,12 @@ internal static class RenderPortraitDetail
     }
     private static readonly float[] MouthApertures = { 0, 2, 5 };
 
-    private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int size,
+    private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int width, int height,
         bool sampleMouth, bool useNeutralSmileEyebrows)
     {
         if (!sampleMouth)
         {
-            SaveFrame(emote, Path.Combine(directory, frame + ".bgra"), size, size);
+            SaveFrame(emote, Path.Combine(directory, frame + ".bgra"), width, height);
             return;
         }
 
@@ -268,7 +281,7 @@ internal static class RenderPortraitDetail
                 using (var output = File.Create(Path.Combine(directory, name)))
                 using (var compressed = new GZipStream(output, CompressionLevel.Fastest))
                 {
-                    byte[] pixels = emote.RenderToBuffer(size, size);
+                    byte[] pixels = emote.RenderToBuffer(width, height);
                     compressed.Write(pixels, 0, pixels.Length);
                 }
             }

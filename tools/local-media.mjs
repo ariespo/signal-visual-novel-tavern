@@ -60,8 +60,8 @@ function portraitQuery(rawQuery) {
   }
   const [character, variant, expression, action, detail] = portraitFields.map(field => params.get(field) ?? '');
   if (params.has('detail')) {
-    if (detail !== 'close') return null;
-    if (params.size === 1) return '?detail=close';
+    if (detail !== 'close' && detail !== 'tight') return null;
+    if (params.size === 1) return '?detail=' + detail;
   }
   if (!identifier.test(character) || !identifier.test(variant) ||
       (expression && !expressionId.test(expression)) || (action && !actionId.test(action))) return null;

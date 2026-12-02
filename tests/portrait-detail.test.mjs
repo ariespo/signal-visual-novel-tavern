@@ -47,6 +47,45 @@ test('keeps the near portrait out of the legacy whole-face frame bank and uses a
   assert.match(ready.performanceStill.src, /\/assets\/portrait-detail\//u);
 });
 
+test('requests a cropped high-resolution atlas only for suitable close shots and keeps the same framing', async () => {
+  const tight = {
+    ...detailed, detail: 'tight', width: 4096, height: 2560,
+    src: '/assets/portrait-detail/performance-kurisu-tight.webp',
+    crop: { size: 7168, left: 1536, top: 0 },
+  };
+  const calls = [];
+  const catalog = createStageCatalog({
+    local: [base.src],
+    characters: [{ id: identity[0], variants: [{ id: identity[1], still: 'kurisu/c-lab-coat/still.webp' }] }],
+    performances: [base], detailAvailable: true, tightDetailAvailable: true,
+    loadPerformance: async (...args) => {
+      calls.push(args);
+      return args.at(-1) === 'tight' ? tight : detailed;
+    },
+  });
+  const directions = { actors: [{ ...near.actors[0], scale: 3.1 }] };
+  await catalog.requestPerformance(...identity, 'close');
+  const [before] = resolveStageFrame(directions, catalog).actors;
+  assert.equal(before.detail, 'tight');
+  assert.equal(before.performanceStill.width, 2304);
+  await catalog.requestPerformance(...identity, 'tight');
+  const [after] = resolveStageFrame(directions, catalog).actors;
+  assert.equal(after.performanceStill.width, 4096);
+  assert.deepEqual(after.performanceStill.crop, tight.crop);
+  assert.deepEqual([before.x, before.y, before.scale, before.anchorOffset],
+    [after.x, after.y, after.scale, after.anchorOffset]);
+  assert.deepEqual(calls, [[...identity, 'close'], [...identity, 'tight']]);
+  const pair = { actors: [...directions.actors, { ...directions.actors[0], id: 'right', x: 65 }] };
+  assert.deepEqual(resolveStageFrame(pair, catalog).actors.map(actor => actor.detail), ['tight', 'tight']);
+  const group = { actors: [...pair.actors, { ...directions.actors[0], id: 'center', x: 50 }] };
+  assert.deepEqual(resolveStageFrame(group, catalog).actors.map(actor => actor.detail), ['close', 'close', 'close']);
+  const [middle] = resolveStageFrame({
+    actors: [{ ...near.actors[0], halfBody: false, highDetail: true }],
+  }, catalog).actors;
+  assert.equal(middle.detail, 'close');
+  assert.equal(middle.performanceStill.width, 2304);
+});
+
 test('paints the corresponding eye and mouth patch without replacing the portrait body', () => {
   const calls = [];
   const image = {};

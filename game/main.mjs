@@ -26,6 +26,7 @@ import { createTavernReply } from './tavern-reply.mjs';
 import { createTavernArchive } from './tavern-archive.mjs';
 import { createTavernReader } from './tavern-reader.mjs';
 import { mountPhoneStatus } from './phone-status.mjs';
+import { createTavernStatusHud } from './tavern-status-hud.mjs';
 
 const $ = (id) => document.getElementById(id);
 const title = $('title');
@@ -143,8 +144,9 @@ const catalog = createStageCatalog({
   bundledEffects: bundled.effects,
   performances: portraitPerformances.entries,
   detailAvailable: portraitDetailSupply.available === true,
+  tightDetailAvailable: portraitDetailSupply.tight === true,
   loadPerformance: portraitSupply.available || portraitDetailSupply.available ? async (character, variant, expression, action, detail) => {
-    if (!(detail === 'close' ? portraitDetailSupply.available : portraitSupply.available)) return null;
+    if (!(detail ? portraitDetailSupply.available : portraitSupply.available)) return null;
     const query = new URLSearchParams({ character, variant, expression, action });
     if (detail) query.set('detail', detail);
     const response = await fetch(assetUrl('/portrait-performance?' + query));
@@ -1123,20 +1125,11 @@ refreshSaveButtons();
 refreshSettings();
 
 if (inTavern) {
-  const status = document.createElement('p');
-  status.className = 'tavern-vn-status';
-  status.setAttribute('aria-label', '当前剧情状态');
-  status.hidden = true;
-  $('stage').after(status);
+  const status = createTavernStatusHud();
+  $('stage').after(status.element);
 
   function refreshTavernStatus() {
-    const state = readTavernState(currentFloor?.messageId)?.stat_data;
-    const clock = [state?.全局?.日期, state?.全局?.时间].filter(value => typeof value === 'string').join(' ');
-    const player = state?.玩家;
-    status.textContent = [clock, state?.全局?.路线, player?.当前位置,
-      Number.isFinite(player?.资金) ? player.资金 + ' 円' : '']
-      .filter(value => typeof value === 'string' && value).join('　·　');
-    status.hidden = !status.textContent;
+    status.update(readTavernState(currentFloor?.messageId)?.stat_data);
     if (phoneDialog.open) refreshPhoneStatus();
   }
 

@@ -1,4 +1,4 @@
-import { resolveStageFrame, selectPortraitPerformance } from './stage-model.mjs';
+import { lowerPortraitDetail, resolveStageFrame, selectPortraitPerformance } from './stage-model.mjs';
 import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
 import { paintPortrait, portraitFrameIndex, portraitMouth, voiceAperture } from './portrait-composition.mjs';
@@ -26,6 +26,17 @@ function removeClip(node) {
   node.remove();
 }
 
+function fitComposition(canvas, entry) {
+  const crop = entry.crop;
+  canvas.style.top = crop ? (100 * crop.top / crop.size) + '%' : '';
+  canvas.style.left = crop ? '50%' : '';
+  canvas.style.right = crop ? 'auto' : '';
+  canvas.style.bottom = crop ? 'auto' : '';
+  canvas.style.width = crop ? 'auto' : '';
+  canvas.style.height = crop ? (100 * entry.height / crop.size) + '%' : '';
+  canvas.style.transform = crop ? 'translateX(-50%) scaleX(var(--actor-facing))' : '';
+}
+
 function play(node) {
   if (node.tagName === 'VIDEO') node.play().catch(() => {});
 }
@@ -43,6 +54,8 @@ export function createStage(root, catalog) {
   const loadedFaces = new Set();
   const pendingFaces = new Set();
   const atlases = new Map();
+  const atlasPixelBudget = 32 * 1024 * 1024;
+  let cachedAtlasPixels = 0;
   const observedRequests = new WeakSet();
   let latestRender;
 
@@ -63,9 +76,16 @@ export function createStage(root, catalog) {
     }
     const image = new Image();
     image.crossOrigin = 'anonymous';
-    const atlas = { image, ready: false };
+    const { atlasWidth, atlasHeight } = entry.pages?.[0] ?? entry;
+    const pixels = atlasWidth * atlasHeight;
+    const atlas = { image, ready: false, pixels };
     atlases.set(entry.src, atlas);
-    if (atlases.size > 8) atlases.delete(atlases.keys().next().value);
+    cachedAtlasPixels += pixels;
+    while (atlases.size > 8 || cachedAtlasPixels > atlasPixelBudget) {
+      const [oldest, prior] = atlases.entries().next().value;
+      atlases.delete(oldest);
+      cachedAtlasPixels -= prior.pixels;
+    }
     image.addEventListener('load', () => {
       atlas.ready = true;
       refreshFaces(performance.now());
@@ -79,14 +99,16 @@ export function createStage(root, catalog) {
     const route = [character, variant, expression, action];
     const entry = catalog.findPerformance(...route, detail);
     if (entry) return portraitAtlas(entry);
-    if (detail && !catalog.awaitingPerformance(...route, detail)) return prepareComposition(...route);
-    if (detail) portraitAtlas(catalog.findPerformance(...route));
+    const fallbackDetail = lowerPortraitDetail(detail);
+    if (detail && !catalog.awaitingPerformance(...route, detail)) return prepareComposition(...route, fallbackDetail);
+    if (detail) portraitAtlas(selectPortraitPerformance(catalog, ...route, fallbackDetail));
     const pending = catalog.requestPerformance(...route, detail);
     if (!pending || observedRequests.has(pending)) return;
     observedRequests.add(pending);
     pending.then(performance => {
       if (performance === undefined) return;
       if (performance) portraitAtlas(performance);
+      else if (detail) prepareComposition(...route, fallbackDetail);
       if (latestRender) render(...latestRender);
     });
   }
@@ -148,6 +170,7 @@ export function createStage(root, catalog) {
       const { canvas } = sprite;
       if (canvas.width !== entry.width) canvas.width = entry.width;
       if (canvas.height !== entry.height) canvas.height = entry.height;
+      if (sprite.paintedEntry !== entry) fitComposition(canvas, entry);
       paintPortrait(sprite.context, atlas.image, frame, appliedMouth, appliedEyes);
       sprite.paintedEntry = entry;
       sprite.paintedIndex = index;
@@ -319,7 +342,7 @@ export function createStage(root, catalog) {
           prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.detail);
           performanceAction = selectPortraitPerformance(
             catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId,
-            actor.detail, Boolean(actor.performanceStill?.detail),
+            actor.detail, actor.performanceStill?.detail,
           );
           if (sprite.expression !== actor.expression) stopAction(sprite);
         }
