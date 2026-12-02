@@ -20,6 +20,10 @@ const stageHeight = .93;
 const portraitAspect = 9 / 16;
 const defaultEyes = [1152, 260];
 
+export function coversCloseViewport({ y, scale, anchorOffset }, cropBottom) {
+  return y + stageHeight * (anchorOffset - 100 * scale * (1 - cropBottom)) >= 100;
+}
+
 export function frameCloseActors(actors) {
   if (!actors.length) return;
   const ordered = [...actors].sort((first, second) => first.portrait.x - second.portrait.x);

@@ -237,6 +237,54 @@ test('routes high-detail requests to the local renderer and rejects unknown deta
   }
 });
 
+test('allows another request for a supported portrait after a render failure', async () => {
+  const root = await mkdtemp(join(fixtureDirectory, 'portrait-retry-'));
+  const directory = join(root, 'portrait-detail');
+  const catalog = join(root, 'catalog.json');
+  const config = join(root, 'portrait-detail-config.json');
+  const source = 'performance-actor-uniform-default-still.webp';
+  const page = join(directory, source);
+  const manifest = join(directory, 'performance-actor-uniform-default-still.json');
+  await Promise.all([
+    writeFile(catalog, JSON.stringify({ characters: [{ id: 'actor', variants: [{ id: 'uniform' }] }] })),
+    // Node exits with an error when invoked as the Python renderer.
+    writeFile(config, JSON.stringify({
+      catalog, helpers: root, models: root, library: root, renderer: process.execPath, python: process.execPath,
+    })),
+  ]);
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, portraitDetailRoot: root });
+  await start(server);
+  try {
+    const options = { headers: { Origin: tavernOrigin }, server };
+    const route = '/portrait-performance?detail=close&character=actor&variant=uniform';
+    const probe = await httpRequest(route, { ...options, method: 'HEAD' });
+    assert.equal(probe.status, 200);
+    assert.equal(probe.body, '');
+    assert.equal((await httpRequest(route + '&expression=timeline-123', options)).status, 400);
+    const failed = await httpRequest(route, options);
+    assert.equal(failed.status, 503);
+    assert.equal(JSON.parse(failed.body), null);
+    await Promise.all([
+      writeFile(page, 'image fixture'),
+      writeFile(manifest, JSON.stringify({
+        character: 'actor', variant: 'uniform', expression: '', action: '',
+        detail: 'close', width: 2304, height: 2304, src: source, frames: [{}],
+      })),
+    ]);
+    const recovered = await httpRequest(route, options);
+    assert.equal(recovered.status, 200);
+    assert.equal(JSON.parse(recovered.body).src, '/assets/portrait-detail/' + source);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all([page, manifest].map(file => unlink(file).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    })));
+    await rmdir(directory);
+    await Promise.all([catalog, config].map(file => unlink(file)));
+    await rmdir(root);
+  }
+});
+
 test('caches versioned compact atlas pages and keeps legacy pages fresh', async () => {
   const directory = join(fixtureDirectory, 'portrait-detail');
   const compact = 'performance-actor-uniform-default-nod-tight-motion-v1-p1.webp';

@@ -136,7 +136,8 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
         pending.set(stem, job);
         tail = job;
       }
-      return { status: 200, value: await pending.get(stem) };
+      const rendered = await pending.get(stem);
+      return { status: rendered ? 200 : 503, value: rendered };
     },
   };
 }

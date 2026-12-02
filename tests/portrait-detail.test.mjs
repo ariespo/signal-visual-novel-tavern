@@ -100,12 +100,39 @@ test('requests a cropped high-resolution atlas only for suitable close shots and
   const pair = { actors: [...directions.actors, { ...directions.actors[0], id: 'right', x: 65 }] };
   assert.deepEqual(resolveStageFrame(pair, catalog).actors.map(actor => actor.detail), ['tight', 'tight']);
   const group = { actors: [...pair.actors, { ...directions.actors[0], id: 'center', x: 50 }] };
-  assert.deepEqual(resolveStageFrame(group, catalog).actors.map(actor => actor.detail), ['close', 'close', 'close']);
+  assert.deepEqual(resolveStageFrame(group, catalog).actors.map(actor => [actor.detail, actor.motionDetail]),
+    [['tight', 'close'], ['tight', 'close'], ['tight', 'close']]);
+  group.actors[2] = { ...group.actors[2], y: 75 };
+  assert.deepEqual(resolveStageFrame(group, catalog).actors.map(actor => actor.detail), ['tight', 'tight', 'close']);
   const [middle] = resolveStageFrame({
     actors: [{ ...near.actors[0], halfBody: false, highDetail: true }],
   }, catalog).actors;
   assert.equal(middle.detail, 'close');
   assert.equal(middle.performanceStill.width, 2304);
+});
+
+test('uses the cropped still for the lab close-up while keeping group gestures compact', () => {
+  const cues = [
+    ['ruka', 'ac-3', 'timeline-017'],
+    ['kurisu', 'c-lab-coat', ''],
+    ['suzuha', 'a', 'timeline-020'],
+  ];
+  const catalog = createStageCatalog({
+    characters: cues.map(([id, variant, expression]) => ({
+      id, variants: [{ id: variant, still: `${id}/${variant}/still.webp`, actions: [
+        ...(expression ? [{ id: expression, src: `${id}/${variant}/${expression}.webp`, durationMs: 0 }] : []),
+        { id: 'timeline-052', src: `${id}/${variant}/timeline-052.webp`, durationMs: 1700 },
+      ] }],
+    })),
+    detailAvailable: true, tightDetailAvailable: true, motionDetailAvailable: true,
+  });
+  const directions = { actors: cues.map(([character, variant, expression], index) => ({
+    id: character, character, variant, expression, action: 'timeline-052', halfBody: true,
+    scale: character === 'kurisu' ? 2.852 : 3.1, x: [24, 50, 76][index], fixedPosition: true,
+  })) };
+  const frame = resolveStageFrame(directions, catalog);
+  assert.deepEqual(frame.actors.map(actor => [actor.expression, actor.detail, actor.motionDetail]),
+    cues.map(([, , expression]) => [expression, 'tight', 'close']));
 });
 
 test('paints the corresponding eye and mouth patch without replacing the portrait body', () => {

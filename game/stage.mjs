@@ -62,12 +62,17 @@ export function createStage(root, catalog) {
   const observedRequests = new WeakSet();
   const onStageRequests = new Set();
   const preparedRequests = new Set();
+  const stillRetries = new Map();
   let latestRender;
+
+  function readyStill(sprite) {
+    return sprite.stillAtlas?.ready ? { entry: sprite.performanceStill, atlas: sprite.stillAtlas } : sprite.stillFallback;
+  }
 
   function canBlink(sprite) {
     if (!blinkVisible || !sprite.blink?.clock || sprite.layer.classList.contains('has-motion')) return false;
     if (sprite.playback?.index != null) return sprite.performanceAction.hasBlink;
-    return Boolean((sprite.stillAtlas?.ready && sprite.performanceStill.hasBlink) ||
+    return Boolean(readyStill(sprite)?.entry.hasBlink ||
       loadedFaces.has(sprite.face?.get('closed-0')));
   }
 
@@ -76,6 +81,7 @@ export function createStage(root, catalog) {
     const retained = new Set();
     for (const sprite of sprites.values()) {
       retained.add(sprite.stillAtlas);
+      retained.add(sprite.stillFallback?.atlas);
       retained.add(sprite.paintedAtlas);
       for (const atlas of sprite.actionPages?.values() ?? []) retained.add(atlas);
     }
@@ -86,6 +92,18 @@ export function createStage(root, catalog) {
       cachedAtlasPixels -= atlas.pixels;
       atlas.cancel();
     }
+  }
+
+  function retryStill(key, delay, visible) {
+    const retry = stillRetries.get(key) ?? { attempts: 0, timer: null };
+    if (retry.timer || retry.attempts >= 2) return;
+    retry.timer = setTimeout(() => {
+      retry.timer = null;
+      if (!latestRender || !visible()) return;
+      retry.attempts++;
+      render(...latestRender);
+    }, delay);
+    stillRetries.set(key, retry);
   }
 
   function portraitAtlas(entry, retry = false) {
@@ -118,6 +136,9 @@ export function createStage(root, catalog) {
         atlas.failedAt = performance.now();
         cachedAtlasPixels -= atlas.pixels;
         atlas.pixels = 0;
+        if (entry.durationMs === 0) {
+          retryStill(entry.src, 1100, () => [...sprites.values()].some(sprite => sprite.stillAtlas === atlas));
+        }
       }
       queueFaces();
     }
@@ -160,7 +181,11 @@ export function createStage(root, catalog) {
         primePerformance(entry, action);
         return;
       }
-      if (!catalog.awaitingPerformance(...route, quality)) continue;
+      if (!catalog.awaitingPerformance(...route, quality)) {
+        const retryIn = !action && !preparing && catalog.performanceRetryIn(...route, quality);
+        if (retryIn) retryStill(JSON.stringify([...route, quality]), retryIn + 20, () => onStageRequests.has(key));
+        continue;
+      }
       const pending = catalog.requestPerformance(...route, quality);
       if (!pending || observedRequests.has(pending)) return;
       observedRequests.add(pending);
@@ -179,10 +204,13 @@ export function createStage(root, catalog) {
 
   function prepare(directions, { motion = true } = {}) {
     preparedRequests.clear();
-    for (const actor of resolveStageFrame(directions, catalog, { motion }).actors) {
+    const { actors } = resolveStageFrame(directions, catalog, { motion });
+    for (const actor of actors) {
       prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail, true);
+    }
+    for (const actor of actors) {
       if (motion && actor.performanceActionId) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.detail, true);
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail, true);
       }
     }
     trimAtlasCache();
@@ -199,6 +227,7 @@ export function createStage(root, catalog) {
     let motions = 0;
     for (const sprite of sprites.values()) {
       if (sprite.stillAtlas) stills.add(sprite.stillAtlas);
+      if (sprite.stillFallback) stills.add(sprite.stillFallback.atlas);
       if (sprite.performanceAction && !sprite.performanceStopped) motions++;
     }
     let available = atlasPixelBudget;
@@ -242,8 +271,10 @@ export function createStage(root, catalog) {
   function composePortrait(sprite, now, mouth, eyes, legacyBlink) {
     const action = enabled && !sprite.performanceStopped && sprite.performanceAction;
     const sample = action && actionFrame(sprite, action, now);
-    const entry = sample ? action : sprite.performanceStill;
-    const atlas = sample?.atlas ?? sprite.stillAtlas;
+    if (sprite.stillAtlas?.ready) sprite.stillFallback = null;
+    const still = readyStill(sprite);
+    const entry = sample ? action : still?.entry;
+    const atlas = sample?.atlas ?? still?.atlas;
 
     if (!atlas?.ready || (!sample && (sprite.layer.classList.contains('has-motion') || legacyBlink))) {
       sprite.layer.classList.remove('has-composition');
@@ -353,7 +384,11 @@ export function createStage(root, catalog) {
 
   function render(directions, options = {}) {
     const { cue, animate = true, audio = false, volume = .55, voice: speech = null, textSpeech: text = null } = options;
-    if (latestRender?.[1].cue !== cue) preparedRequests.clear();
+    if (latestRender?.[1].cue !== cue) {
+      preparedRequests.clear();
+      for (const retry of stillRetries.values()) clearTimeout(retry.timer);
+      stillRetries.clear();
+    }
     latestRender = [directions, options];
     onStageRequests.clear();
     enabled = animate;
@@ -371,8 +406,10 @@ export function createStage(root, catalog) {
 
     for (const actor of frame.actors) {
       prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail);
+    }
+    for (const actor of frame.actors) {
       if (enabled && actor.performanceActionId) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.detail);
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail);
       }
       let sprite = sprites.get(actor.id);
       if (!sprite) {
@@ -397,9 +434,13 @@ export function createStage(root, catalog) {
       layer.dataset.speaking = String(Boolean(directions.focus && actor.focused));
       sprite.base = actor.still;
       sprite.detailedStill = actor.detailedStill;
-      if (sprite.variant !== actor.variant) {
+      if (sprite.character !== actor.character || sprite.variant !== actor.variant) {
         stopAction(sprite);
+        sprite.character = actor.character;
         sprite.variant = actor.variant;
+        sprite.stillFallback = null;
+        sprite.stillAtlas = null;
+        sprite.performanceStill = null;
         sprite.key = '';
         sprite.performanceKey = null;
         sprite.performanceAction = null;
@@ -408,13 +449,13 @@ export function createStage(root, catalog) {
         sprite.blink = null;
       }
       if (sprite.detail !== actor.detail) {
-        if (sprite.playback?.index != null && sprite.performanceAction?.crop && actor.detail !== 'tight') {
-          sprite.performanceStopped = true;
-          clearPerformance(sprite);
-        }
         sprite.detail = actor.detail;
         sprite.key = '';
         stopAction(sprite);
+      }
+      if (sprite.playback?.index != null && sprite.performanceAction?.crop && actor.motionDetail !== 'tight') {
+        sprite.performanceStopped = true;
+        clearPerformance(sprite);
       }
       if (!sprite.blink || sprite.blink.index !== actor.blink || sprite.blink.cue !== cue) {
         const duration = blinkDurations[actor.blink];
@@ -440,8 +481,10 @@ export function createStage(root, catalog) {
         stopAction(sprite);
       }
       if (sprite.performanceStill !== actor.performanceStill || sprite.stillAtlas?.failed) {
+        const previous = sprite.expression === actor.expression && readyStill(sprite);
+        sprite.stillFallback = previous && (!previous.entry.crop || actor.detail === 'tight') ? previous : null;
         sprite.performanceStill = actor.performanceStill;
-        sprite.stillAtlas = portraitAtlas(actor.performanceStill);
+        sprite.stillAtlas = portraitAtlas(actor.performanceStill, true);
       }
 
       let performanceAction = actor.performanceAction;
@@ -453,9 +496,9 @@ export function createStage(root, catalog) {
           sprite.performanceStopped = true;
           clearPerformance(sprite);
         } else if (sprite.performanceActionId) {
-          prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.detail);
+          prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.motionDetail);
           performanceAction = selectPortraitMotion(
-            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.detail,
+            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.motionDetail,
           );
         }
       }

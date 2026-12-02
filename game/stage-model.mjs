@@ -1,6 +1,6 @@
 import { createNativeFaceCatalog } from './portrait-performance.mjs';
 import { assetUrl } from './asset-url.mjs';
-import { frameCloseActors } from './close-framing.mjs';
+import { coversCloseViewport, frameCloseActors } from './close-framing.mjs';
 
 const playable = /\.(?:png|webp|avif|gif|jpe?g|webm|mp4)$/i;
 const movie = /\.(?:webm|mp4)$/i;
@@ -51,6 +51,8 @@ const performanceFile = /^performance-[a-z0-9-]+\.webp$/;
 const importedPerformance = /^\/assets\/imported\/characters\/performances\/performance-[a-z0-9-]+\.webp$/;
 const detailPerformance = /^\/assets\/portrait-detail\/performance-[a-z0-9-]+\.webp$/;
 const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 4096;
+const tightSize = 7168;
+const tightHeight = 2560;
 
 function normalizePerformance(entry, assetUrl) {
   if (!entry) return null;
@@ -62,7 +64,7 @@ function normalizePerformance(entry, assetUrl) {
       (!action && (frames.length !== 1 || compactMotion)) ||
       (!compactMotion && !['', 'close', 'tight'].includes(detail)) ||
       frameRate !== (compactMotion ? 30 : 15)) return null;
-  const cropSize = detail === 'tight' ? 7168 : detail === 'tight-motion' ? 3584 : 0;
+  const cropSize = detail === 'tight' ? tightSize : detail === 'tight-motion' ? tightSize / 2 : 0;
   if (cropSize
     ? crop?.size !== cropSize || crop.top !== 0 || !Number.isInteger(crop.left) || crop.left * 2 + width !== crop.size
     : Boolean(crop)) return null;
@@ -211,6 +213,7 @@ export function createStageCatalog({
       const key = performanceKey(...cue);
       return canLoadPerformance(...cue) && requests.get(key) !== null && !coolingDown(key);
     },
+    performanceRetryIn: (...cue) => Math.max(0, (retryAfter.get(performanceKey(...cue)) ?? 0) - Date.now()),
     hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, tightDetailAvailable, motionDetailAvailable,
     nativeFace: createNativeFaceCatalog(local),
   };
@@ -246,12 +249,10 @@ export function selectPortraitMotion(catalog, character, variant, expression, ac
 }
 
 export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
-  const actors = [];
+  const resolvedActors = [];
   const closeActors = [];
   const taken = new Set();
   const authoredActors = directions.actors ?? [];
-  const closeIds = new Set(authoredActors.filter(actor => actor?.halfBody && actor.id &&
-    catalog.characters.get(actor.character)?.variants.size).map(actor => actor.id));
   for (const [index, actor] of authoredActors.entries()) {
     if (!actor?.id || taken.has(actor.id)) continue;
     const variants = catalog.characters.get(actor.character)?.variants;
@@ -260,56 +261,58 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const selected = variant.actions.get(actor.expression);
     const action = variant.actions.get(actor.action);
     const stillState = selected?.staticState ? selected : action?.staticState ? action : null;
-    const expression = stillState?.id ?? '';
     const gesture = action && !action.staticState ? action : null;
     const blink = Number.isInteger(actor.blink) ? inRange(actor.blink, 3, 0, 5) : 3;
-    const highDetail = actor.highDetail || actor.halfBody;
-    // At shallower or custom vertical positions the stage may expose more than the upper crop.
-    const tight = actor.halfBody && catalog.tightDetailAvailable && closeIds.size <= 2 &&
-      actor.scale >= 2.65 && (actor.y ?? 100) >= 100;
-    const detail = tight ? 'tight'
-      : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
-    const route = [actor.character, variant.id, expression];
-    const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
-    const performanceAction = motion && gesture
-      ? selectPortraitMotion(catalog, ...route, gesture.id, detail) : null;
-    const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
-    // Imported timeline and selector previews are rendered at 448 px for the catalog.
-    const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
-    // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
-    const pending = !performanceAction && gesture && portraitMotionDetails(catalog, detail)
-      .some(quality => catalog.awaitingPerformance(...route, gesture.id, quality));
-    let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
-    if (playing && highDetail) {
-      const detailAction = catalog.detailPortrait(actor.character, variant.id, playing.id);
-      if (performanceStill?.detail || (playing.preview && !detailAction)) playing = null;
-      else if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
-    }
     const portrait = {
-      id: actor.id, character: actor.character, expression, detail,
-      still: detailStill || fallbackStill, variant: variant.id,
-      performanceStill, performanceAction, performanceActionId: gesture?.id, pendingPerformanceAction: Boolean(pending),
+      id: actor.id, character: actor.character, expression: stillState?.id ?? '', variant: variant.id,
+      performanceActionId: gesture?.id,
       performanceKey: gesture && actor.actionCue != null ? `${actor.actionCue}:${gesture.id}` : undefined,
-      detailedStill: Boolean(detailStill),
       x: inRange(actor.x, 50, -20, 120),
       y: inRange(actor.y, 100, 0, 160),
       scale: inRange(actor.scale, 1, .1, actor.halfBody ? 6.4 : 2.5),
       anchorOffset: 0,
       z: Math.round(inRange(actor.z, index, -49, 999)),
       flip: Boolean(actor.flip),
-      face: stillState || detail ? null : catalog.nativeFace(actor.character, variant.id),
       blink,
       actionCue: actor.actionCue,
       stopAction: Boolean(actor.stopAction),
-      action: playing,
     };
-    actors.push(portrait);
+    resolvedActors.push({ actor, portrait, variant, stillState, gesture });
     if (actor.halfBody) closeActors.push({ portrait, fixed: actor.fixedPosition });
     taken.add(actor.id);
   }
   frameCloseActors(closeActors);
   const focus = taken.has(directions.focus) ? directions.focus : null;
-  for (const actor of actors) actor.focused = !focus || actor.id === focus;
+  const actors = resolvedActors.map(({ actor, portrait, variant, stillState, gesture }) => {
+    const { character, expression, blink } = portrait;
+    const highDetail = actor.highDetail || actor.halfBody;
+    const tight = actor.halfBody && catalog.tightDetailAvailable && coversCloseViewport(portrait, tightHeight / tightSize);
+    const detail = tight ? 'tight' : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
+    // Keep group gestures in the compact full-portrait tier while their stills use the close crop.
+    const motionDetail = tight && closeActors.length > 2 ? 'close' : detail;
+    const route = [character, variant.id, expression];
+    const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
+    const performanceAction = motion && gesture
+      ? selectPortraitMotion(catalog, ...route, gesture.id, motionDetail) : null;
+    const detailStill = highDetail && catalog.detailPortrait(character, variant.id, stillState?.id ?? 'still');
+    // Imported timeline and selector previews are rendered at 448 px for the catalog.
+    const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
+    // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
+    const pending = !performanceAction && gesture && portraitMotionDetails(catalog, motionDetail)
+      .some(quality => catalog.awaitingPerformance(...route, gesture.id, quality));
+    let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
+    if (playing && highDetail) {
+      const detailAction = catalog.detailPortrait(character, variant.id, playing.id);
+      if (performanceStill?.detail || (playing.preview && !detailAction)) playing = null;
+      else if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
+    }
+    return {
+      ...portrait, detail, motionDetail, still: detailStill || fallbackStill, detailedStill: Boolean(detailStill),
+      performanceStill, performanceAction, pendingPerformanceAction: Boolean(pending), action: playing,
+      face: stillState || detail ? null : catalog.nativeFace(character, variant.id),
+      focused: !focus || portrait.id === focus,
+    };
+  });
 
   const effects = [];
   for (const cue of directions.effects ?? []) {
