@@ -129,6 +129,56 @@ const exampleCharacters = [
   }] },
 ];
 
+function suzuhaFloorOptions() {
+  const variants = [
+    ['a', 'timeline-020', '表情_楽しい00', 'timeline-050'],
+    ['b', 'timeline-016', '楽しい00', 'timeline-044'],
+    ['a-2', 'timeline-020', '表情_楽しい00', 'timeline-050'],
+    ['b-4', 'timeline-016', '楽しい00', 'timeline-044'],
+  ].map(([id, expression, label, action]) => ({
+    id, still: `suzuha/${id}/still.webp`,
+    actions: [
+      { id: expression, label, src: `suzuha/${id}/${expression}.webp`, durationMs: 0 },
+      { id: action, label: '笑い', src: `suzuha/${id}/${action}.webp`, durationMs: 2200 },
+    ],
+  }));
+  return floorOptions(createStageCatalog({ characters: [{ id: 'suzuha', variants }] }));
+}
+
+test('routes an AI-authored Suzuha B laugh to the original casual A performance', () => {
+  const options = suzuhaFloorOptions();
+  const first = compileFloorScript(
+    '阿万音铃羽|服装=常服|姿势=B|表情=高兴|动作=笑出声|站位=中|远近=近|噗哈哈！冈部你这敬礼的架势还挺像模像样的嘛！那我也不能输给队长，得赶紧上去把水分补满才行！',
+    options,
+  );
+  const [line] = Object.values(first.graph);
+  assert.deepEqual(first.warnings, []);
+  assert.deepEqual(line.actors[0], {
+    id: 'suzuha', character: 'suzuha', variant: 'a', expression: 'timeline-020', action: 'timeline-050',
+    x: 50, scale: 3.1, z: 20, halfBody: true,
+  });
+
+  const continuation = compileFloorScript([
+    '铃羽|站位=右|笑容还在。',
+    '铃羽|表情=默认|笑完回到 B 姿势。',
+  ].join('\n'), options, line);
+  assert.deepEqual(continuation.warnings, []);
+  const [smiling, reset] = Object.values(continuation.graph).map(node => node.actors[0]);
+  assert.deepEqual([smiling.variant, smiling.expression, smiling.action, smiling.x], ['a', 'timeline-020', undefined, 62]);
+  assert.deepEqual([reset.variant, reset.expression, reset.x], ['b', undefined, 62]);
+});
+
+test('translates native cue IDs in the same costume and preserves a military B laugh on its own', () => {
+  const { graph, warnings } = compileFloorScript([
+    '铃羽|服装=军服|姿势=B|表情=timeline-016|动作=timeline-044|测试原始轨道号',
+    '铃羽|表情=默认|动作=笑出声|军服 B 自带的动作',
+  ].join('\n'), suzuhaFloorOptions());
+  assert.deepEqual(warnings, []);
+  const [joy, motionOnly] = Object.values(graph).map(node => node.actors[0]);
+  assert.deepEqual([joy.variant, joy.expression, joy.action], ['a-2', 'timeline-020', 'timeline-050']);
+  assert.deepEqual([motionOnly.variant, motionOnly.expression, motionOnly.action], ['b-4', undefined, 'timeline-044']);
+});
+
 test('keeps the same costume and pose during atlas loading and excludes catalog previews from enlarged shots', async () => {
   const catalog = createStageCatalog({
     characters: exampleCharacters, detailAvailable: true, loadPerformance: async () => null,

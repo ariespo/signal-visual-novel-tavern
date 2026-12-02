@@ -25,7 +25,7 @@ function positionFrom(value) {
   if (match && Number(match[1]) <= 100) return Number(match[1]);
 }
 
-function updatePortrait(role, previous, params, resolveExpression, warn) {
+function updatePortrait(role, previous, params, { resolveExpression, resolvePortraitOverride }, warn) {
   const state = { distance: '中', ...role.defaults, ...previous };
   if (params.has('服装')) {
     const outfit = params.get('服装');
@@ -64,7 +64,10 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
     else state.expression = value === '默认' ? '' : value;
   }
 
-  const variant = Object.hasOwn(models, state.pose) ? models[state.pose] : undefined;
+  const requestedVariant = Object.hasOwn(models, state.pose) ? models[state.pose] : undefined;
+  const override = resolvePortraitOverride?.(role.id, requestedVariant, state.expression, params.get('动作'));
+  if (override) state.expression = override.expression;
+  const variant = override?.variant ?? requestedVariant;
   const framing = distances.get(state.distance);
   const middle = state.distance === '中' ? role.middleFraming?.[variant] ?? role.middleFraming?.default : null;
   const offsetY = framing.y + (middle?.y ?? 0);
@@ -84,10 +87,11 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
     if (expression) actor.expression = expression;
     else if (params.get('表情') === state.expression) warn(`该模型没有这个表情：${state.expression}`);
   }
-  return { actor, state };
+  return { actor, state, action: override?.action ?? params.get('动作') };
 }
 
-export function compileFloorScript(text, { scenes, music, roles, resolveExpression, resolveAction }, previousNode) {
+export function compileFloorScript(text, options, previousNode) {
+  const { scenes, music, roles, resolveAction } = options;
   const graph = {};
   const warnings = [];
   let actorStates = portraitStates.get(previousNode) ?? new Map();
@@ -146,12 +150,14 @@ export function compileFloorScript(text, { scenes, music, roles, resolveExpressi
       const action = dialogue.params.get('动作');
       let actionId;
       if (role) {
-        const { actor, state } = updatePortrait(role, actorStates.get(role.id), dialogue.params, resolveExpression, warn);
+        const { actor, state, action: resolvedAction } = updatePortrait(
+          role, actorStates.get(role.id), dialogue.params, options, warn,
+        );
         actorStates = new Map(actorStates).set(role.id, state);
         visible.set(role.id, actor);
         node.focus = role.id;
         if (action !== undefined && action !== '无') {
-          actionId = action && resolveAction?.(role.id, actor.variant, action);
+          actionId = action && resolveAction?.(role.id, actor.variant, resolvedAction);
           if (!actionId) warn(`该模型没有这个动作：${action}`);
         }
       } else if (dialogue.params.size) {

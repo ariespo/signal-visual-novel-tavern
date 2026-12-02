@@ -63,3 +63,20 @@ export function resolvePortraitCue(catalog, character, model, input, staticState
     }
   }
 }
+
+export function resolvePortraitOverride(catalog, character, variant, expression, action) {
+  if (character !== 'suzuha' || (variant !== 'b' && variant !== 'b-4') || !expression) return;
+  const actions = catalog.characters.get(character)?.variants.get(variant)?.actions;
+  const label = (actions?.get(expression)?.label ?? expression).replace(/^表情_/u, '');
+  const joy = label === '高兴' ? '楽しい00' : label;
+  if (!/^(?:楽しい|喜ぶ)0[0-2]$/u.test(joy)) return;
+
+  // The original story uses A's complete rig for Suzuha's joyful expressions.
+  const alternate = variant === 'b' ? 'a' : 'a-2';
+  if (!resolvePortraitCue(catalog, character, alternate, joy, true)) return;
+  const originalAction = actions?.get(action);
+  return {
+    variant: alternate, expression: joy,
+    action: originalAction?.staticState === false ? originalAction.label ?? action : action,
+  };
+}

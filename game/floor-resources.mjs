@@ -1,5 +1,5 @@
 import { floorMusicNameCatalog } from './floor-music.mjs';
-import { resolvePortraitCue } from './floor-portrait-cues.mjs';
+import { resolvePortraitCue, resolvePortraitOverride } from './floor-portrait-cues.mjs';
 import { floorSceneAssets, floorSceneGroups } from './floor-scenes.mjs';
 
 export const floorScenes = new Map([
@@ -86,6 +86,7 @@ export function floorOptions(catalog) {
   }
   return {
     scenes: floorScenes, music: floorMusic, roles,
+    resolvePortraitOverride: (...args) => resolvePortraitOverride(catalog, ...args),
     resolveExpression: (character, model, input) => resolvePortraitCue(catalog, character, model, input, true),
     resolveAction: (character, model, input) => resolvePortraitCue(catalog, character, model, input, false),
   };

@@ -58,6 +58,4 @@ node tools/local-media.mjs
 
 高清近景由本机媒体桥按表情和动作组合生成并缓存。常规单人和双人近景使用 7168 像素的模型坐标直接绘制上半部可见区域，浏览器据此保留原构图与眼口动画。Windows 上用 x64 C# 编译器构建 [`tools/RenderPortraitDetail.cs`](tools/RenderPortraitDetail.cs)，引用已安装的 `FreeMote.dll`、`FreeMote.NET.dll`、`System.Drawing.dll` 和 `System.Windows.Forms.dll`。在 `.local/portrait-detail-config.json` 中填写绝对路径，`catalog` 指向已导入的角色目录 JSON，`helpers` 指向已有原版模型的导出脚本目录，`models` 指向已准备的角色模型目录，`library` 指向 FreeMote 库，`renderer` 指向编译后的程序，`python` 指向安装了 Pillow 的 Python。`.local/portrait-detail/` 保存输出的图集。安装新版渲染器并重启媒体桥后，可通过 `/portrait-performance?detail=close` 检查支持的渲染级别。
 
-生成铃羽 B 姿势的笑容时，保留 FreeMote 的标准目录结构，让 `PsBuild.exe` 位于 `lib` 同级，并保留 `models/suzuha/` 下同服装 A、B 姿势的解包 JSON、资源索引和贴图。媒体桥用这些本机文件生成演出图集。
-
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。
