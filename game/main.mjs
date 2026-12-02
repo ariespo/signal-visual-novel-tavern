@@ -115,6 +115,8 @@ let stageVoice = null;
 let stageTextSpeech = null;
 let linePending = false;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const playPortraitMotion = () => !settings.reduceMotion && !reducedMotion.matches &&
+  mode !== 'skip' && mode !== 'force-skip';
 
 async function jsonOr(url, fallback) {
   if (!hasMediaBase()) return fallback;
@@ -145,11 +147,12 @@ const catalog = createStageCatalog({
   performances: portraitPerformances.entries,
   detailAvailable: portraitDetailSupply.available === true,
   tightDetailAvailable: portraitDetailSupply.tight === true,
+  motionDetailAvailable: portraitDetailSupply.motion === true,
   loadPerformance: portraitSupply.available || portraitDetailSupply.available ? async (character, variant, expression, action, detail) => {
     if (!(detail ? portraitDetailSupply.available : portraitSupply.available)) return null;
     const query = new URLSearchParams({ character, variant, expression, action });
     if (detail) query.set('detail', detail);
-    const response = await fetch(assetUrl('/portrait-performance?' + query));
+    const response = await fetch(assetUrl('/portrait-performance?' + query), { signal: AbortSignal.timeout(120_000) });
     if (response.status === 400) return null;
     if (!response.ok) throw new Error('Portrait performance unavailable');
     return response.json();
@@ -166,6 +169,8 @@ function installFloorStory(text, previousNode) {
   if (warnings.length) console.warn('楼层播放提示', warnings);
   if (!graph['floor-1']) return false;
   floorStory = graph;
+  const firstPortrait = Object.values(graph).find(node => node.actors?.length);
+  if (firstPortrait) presentation.prepare(firstPortrait, { motion: playPortraitMotion() });
   return true;
 }
 
@@ -349,7 +354,7 @@ function syncStage() {
   if (linePending) return;
   presentation.render(activeStory[progress.id], {
     cue: stageCue,
-    animate: !settings.reduceMotion && !reducedMotion.matches,
+    animate: playPortraitMotion(),
     audio: gameVisible && audioUnlocked,
     volume: music.volume,
     voice: stageVoice,
@@ -502,6 +507,7 @@ async function renderLine(instant = false) {
   if (mode === 'skip' && !canSkip(progress, seen, activeStory)) setMode('');
   const image = sceneImage(node.scene);
   if (!background.ready(image)) {
+    presentation.prepare(node, { motion: playPortraitMotion() });
     linePending = true;
     syncBlinkVisibility();
     await background.show(image, { animate: !instant && !settings.reduceMotion && !reducedMotion.matches });
@@ -518,7 +524,7 @@ async function renderLine(instant = false) {
   syncAudio();
   syncStage();
   if (node.next && speaking) {
-    presentation.prepare(activeStory[node.next], { motion: !settings.reduceMotion && !reducedMotion.matches });
+    presentation.prepare(activeStory[node.next], { motion: playPortraitMotion() });
   }
   speaker.textContent = node.speaker || '';
   speaker.hidden = !node.speaker;
@@ -568,13 +574,14 @@ async function renderLine(instant = false) {
     return;
   }
   const characters = Array.from(node.text);
+  const typed = line.appendChild(document.createTextNode(''));
   let count = 0;
   textTimer = setInterval(() => {
     count += 1;
     if (count >= characters.length) {
       revealLine();
     } else {
-      line.textContent = characters.slice(0, count).join('');
+      typed.appendData(characters[count - 1]);
     }
   }, settings.textSpeed);
 }

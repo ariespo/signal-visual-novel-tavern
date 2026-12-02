@@ -1,7 +1,9 @@
-import { lowerPortraitDetail, resolveStageFrame, selectPortraitPerformance } from './stage-model.mjs';
+import { portraitMotionDetails, resolveStageFrame, selectPortraitMotion } from './stage-model.mjs';
 import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
-import { paintPortrait, portraitFrameIndex, portraitMouth, voiceAperture } from './portrait-composition.mjs';
+import {
+  advancePortraitPlayback, nextPortraitFrame, paintPortrait, portraitMouth, portraitPageWindow, updatePortraitFace, voiceAperture,
+} from './portrait-composition.mjs';
 
 function clip(item) {
   const node = document.createElement(item.video ? 'video' : 'img');
@@ -54,84 +56,196 @@ export function createStage(root, catalog) {
   const loadedFaces = new Set();
   const pendingFaces = new Set();
   const atlases = new Map();
-  const atlasPixelBudget = 32 * 1024 * 1024;
+  const atlasPixelBudget = 48 * 1024 * 1024;
+  const activeMotionBudget = 32 * 1024 * 1024;
   let cachedAtlasPixels = 0;
   const observedRequests = new WeakSet();
+  const onStageRequests = new Set();
+  const preparedRequests = new Set();
   let latestRender;
 
   function canBlink(sprite) {
     if (!blinkVisible || !sprite.blink?.clock || sprite.layer.classList.contains('has-motion')) return false;
-    if (!sprite.performanceStopped && sprite.actionAtlas?.ready) return sprite.performanceAction.hasBlink;
+    if (sprite.playback?.index != null) return sprite.performanceAction.hasBlink;
     return Boolean((sprite.stillAtlas?.ready && sprite.performanceStill.hasBlink) ||
       loadedFaces.has(sprite.face?.get('closed-0')));
   }
 
-  function portraitAtlas(entry) {
+  function trimAtlasCache() {
+    if (atlases.size <= 12 && cachedAtlasPixels <= atlasPixelBudget) return;
+    const retained = new Set();
+    for (const sprite of sprites.values()) {
+      retained.add(sprite.stillAtlas);
+      retained.add(sprite.paintedAtlas);
+      for (const atlas of sprite.actionPages?.values() ?? []) retained.add(atlas);
+    }
+    for (const [source, atlas] of atlases) {
+      if (atlases.size <= 12 && cachedAtlasPixels <= atlasPixelBudget) break;
+      if (retained.has(atlas)) continue;
+      atlases.delete(source);
+      cachedAtlasPixels -= atlas.pixels;
+      atlas.cancel();
+    }
+  }
+
+  function portraitAtlas(entry, retry = false) {
     if (!entry) return null;
     if (atlases.has(entry.src)) {
       const atlas = atlases.get(entry.src);
       atlases.delete(entry.src);
-      atlases.set(entry.src, atlas);
-      return atlas;
+      if (!retry || !atlas.failed || performance.now() - atlas.failedAt < 1000) {
+        atlases.set(entry.src, atlas);
+        return atlas;
+      }
     }
     const image = new Image();
     image.crossOrigin = 'anonymous';
     const { atlasWidth, atlasHeight } = entry.pages?.[0] ?? entry;
     const pixels = atlasWidth * atlasHeight;
-    const atlas = { image, ready: false, pixels };
+    const atlas = { image, ready: false, failed: false, pixels, cancel };
+    let settled = false;
+    const timeout = setTimeout(() => {
+      finish(false);
+      image.removeAttribute('src');
+    }, 5000);
+    function finish(ready) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      atlas.ready = ready;
+      atlas.failed = !ready;
+      if (!ready) {
+        atlas.failedAt = performance.now();
+        cachedAtlasPixels -= atlas.pixels;
+        atlas.pixels = 0;
+      }
+      queueFaces();
+    }
+    function cancel() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      image.removeAttribute('src');
+    }
     atlases.set(entry.src, atlas);
     cachedAtlasPixels += pixels;
-    while (atlases.size > 8 || cachedAtlasPixels > atlasPixelBudget) {
-      const [oldest, prior] = atlases.entries().next().value;
-      atlases.delete(oldest);
-      cachedAtlasPixels -= prior.pixels;
-    }
     image.addEventListener('load', () => {
-      atlas.ready = true;
-      refreshFaces(performance.now());
-      scheduleFaces();
+      if (settled) return;
+      if (typeof image.decode === 'function') image.decode().then(() => finish(true), () => finish(false));
+      else finish(true);
     }, { once: true });
+    image.addEventListener('error', () => finish(false), { once: true });
     image.src = entry.src;
     return atlas;
   }
 
-  function prepareComposition(character, variant, expression, action, detail = '') {
+  function primePerformance(entry, action) {
+    if (!entry) return;
+    if (!action) {
+      portraitAtlas(entry, true);
+      return;
+    }
+    for (const index of portraitPageWindow(entry, 0, activeMotionBudget, 2)) portraitAtlas(entry.pages[index], true);
+  }
+
+  function prepareComposition(character, variant, expression, action, detail = '', preparing = false) {
     const route = [character, variant, expression, action];
-    const entry = catalog.findPerformance(...route, detail);
-    if (entry) return portraitAtlas(entry);
-    const fallbackDetail = lowerPortraitDetail(detail);
-    if (detail && !catalog.awaitingPerformance(...route, detail)) return prepareComposition(...route, fallbackDetail);
-    if (detail) portraitAtlas(selectPortraitPerformance(catalog, ...route, fallbackDetail));
-    const pending = catalog.requestPerformance(...route, detail);
-    if (!pending || observedRequests.has(pending)) return;
-    observedRequests.add(pending);
-    pending.then(performance => {
-      if (performance === undefined) return;
-      if (performance) portraitAtlas(performance);
-      else if (detail) prepareComposition(...route, fallbackDetail);
-      if (latestRender) render(...latestRender);
-    });
+    const key = JSON.stringify([...route, detail]);
+    (preparing ? preparedRequests : onStageRequests).add(key);
+    const qualities = action ? portraitMotionDetails(catalog, detail)
+      : detail === 'tight' ? ['tight', 'close', ''] : detail ? ['close', ''] : [''];
+    for (const quality of qualities) {
+      const entry = catalog.findPerformance(...route, quality);
+      if (entry) {
+        primePerformance(entry, action);
+        return;
+      }
+      if (!catalog.awaitingPerformance(...route, quality)) continue;
+      const pending = catalog.requestPerformance(...route, quality);
+      if (!pending || observedRequests.has(pending)) return;
+      observedRequests.add(pending);
+      pending.then(performance => {
+        if (performance === undefined) return;
+        const onStage = onStageRequests.has(key);
+        if (!onStage && !preparedRequests.has(key)) return;
+        if (performance) primePerformance(performance, action);
+        else prepareComposition(...route, detail, !onStage);
+        if (onStage && latestRender) render(...latestRender);
+        else trimAtlasCache();
+      });
+      return;
+    }
   }
 
   function prepare(directions, { motion = true } = {}) {
+    preparedRequests.clear();
     for (const actor of resolveStageFrame(directions, catalog, { motion }).actors) {
-      prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail);
+      prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail, true);
       if (motion && actor.performanceActionId) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.detail);
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.detail, true);
       }
     }
+    trimAtlasCache();
+  }
+
+  function clearPerformance(sprite) {
+    sprite.playback = null;
+    sprite.actionPages = null;
+    sprite.pageWindowStart = null;
+  }
+
+  function motionPageBudget() {
+    const stills = new Set();
+    let motions = 0;
+    for (const sprite of sprites.values()) {
+      if (sprite.stillAtlas) stills.add(sprite.stillAtlas);
+      if (sprite.performanceAction && !sprite.performanceStopped) motions++;
+    }
+    let available = atlasPixelBudget;
+    for (const atlas of stills) available -= atlas.pixels;
+    return Math.max(0, Math.min(available, activeMotionBudget)) / Math.max(1, motions);
+  }
+
+  function actionFrame(sprite, entry, now) {
+    const playback = sprite.playback ??= { index: null, due: null, stalledAt: null };
+    const next = nextPortraitFrame(entry, playback.index);
+    let readiness = 'ready';
+    if (next !== null) {
+      if (sprite.pageWindowStart !== next) {
+        const budget = motionPageBudget();
+        const previous = sprite.actionPages;
+        const pages = sprite.actionPages = new Map();
+        for (const page of portraitPageWindow(entry, next, budget)) {
+          pages.set(page, previous?.get(page) ?? portraitAtlas(entry.pages[page]));
+        }
+        sprite.pageWindowStart = next;
+      }
+      const atlas = sprite.actionPages.get(entry.frames[next].page ?? 0);
+      const openingPage = playback.index === null && [...sprite.actionPages.values()][1];
+      const holdingOpening = openingPage && !openingPage.ready && !openingPage.failed &&
+        (playback.stalledAt === null || now - playback.stalledAt < 450);
+      readiness = atlas.failed ? 'failed' : atlas.ready && !holdingOpening ? 'ready' : 'waiting';
+    }
+    const step = advancePortraitPlayback(entry, playback, now, readiness);
+    if (step === 'finished') {
+      sprite.performanceStopped = true;
+      clearPerformance(sprite);
+      return null;
+    }
+    if (playback.index === null) return null;
+    const frame = entry.frames[playback.index];
+    // Retain the drawn page until a later frame is ready. The future window can move past it.
+    const atlas = sprite.actionPages.get(frame.page ?? 0) ?? sprite.paintedAtlas;
+    return { index: playback.index, atlas };
   }
 
   function composePortrait(sprite, now, mouth, eyes, legacyBlink) {
     const action = enabled && !sprite.performanceStopped && sprite.performanceAction;
-    const expired = action && action.loopEndFrame == null && sprite.performanceSince != null &&
-      now - sprite.performanceSince >= action.durationMs;
-    if (expired) sprite.performanceStopped = true;
-    const actionReady = action && !expired && sprite.actionAtlas.ready;
-    const entry = actionReady ? action : sprite.performanceStill;
-    let atlas = actionReady ? sprite.actionAtlas : sprite.stillAtlas;
+    const sample = action && actionFrame(sprite, action, now);
+    const entry = sample ? action : sprite.performanceStill;
+    const atlas = sample?.atlas ?? sprite.stillAtlas;
 
-    if (!atlas?.ready || (!actionReady && (sprite.layer.classList.contains('has-motion') || legacyBlink))) {
+    if (!atlas?.ready || (!sample && (sprite.layer.classList.contains('has-motion') || legacyBlink))) {
       sprite.layer.classList.remove('has-composition');
       return null;
     }
@@ -146,27 +260,13 @@ export function createStage(root, catalog) {
       sprite.layer.append(canvas);
     }
 
-    if (actionReady) {
-      sprite.performanceSince ??= now;
-      if (sprite.motion) stopAction(sprite);
-    }
-    let index = portraitFrameIndex(entry, actionReady ? now - sprite.performanceSince : 0);
-    if (actionReady && entry.pages.length > 1) {
-      const page = entry.frames[index].page ?? 0;
-      if (page) atlas = portraitAtlas(entry.pages[page]);
-      const upcoming = entry.frames[portraitFrameIndex(entry, now - sprite.performanceSince + 200)];
-      if (upcoming.page && upcoming.page !== page) portraitAtlas(entry.pages[upcoming.page]);
-      if (!atlas.ready) {
-        const painted = sprite.paintedEntry === entry;
-        index = painted ? sprite.paintedIndex : 0;
-        atlas = painted ? sprite.paintedAtlas : sprite.actionAtlas;
-      }
-    }
+    if (sample && sprite.motion) stopAction(sprite);
+    const index = sample?.index ?? 0;
     const frame = entry.frames[index];
     const appliedMouth = portraitMouth(frame, mouth, eyes);
     const appliedEyes = eyes === 'closed' && (frame.blink?.[appliedMouth] || frame.blink?.[0]) ? 'closed' : 'open';
-    if (sprite.paintedEntry !== entry || sprite.paintedIndex !== index || sprite.paintedMouth !== appliedMouth ||
-        sprite.paintedEyes !== appliedEyes || sprite.paintedAtlas !== atlas) {
+    const sameBody = sprite.paintedEntry === entry && sprite.paintedIndex === index && sprite.paintedAtlas === atlas;
+    if (!sameBody) {
       const { canvas } = sprite;
       if (canvas.width !== entry.width) canvas.width = entry.width;
       if (canvas.height !== entry.height) canvas.height = entry.height;
@@ -174,10 +274,12 @@ export function createStage(root, catalog) {
       paintPortrait(sprite.context, atlas.image, frame, appliedMouth, appliedEyes);
       sprite.paintedEntry = entry;
       sprite.paintedIndex = index;
-      sprite.paintedMouth = appliedMouth;
-      sprite.paintedEyes = appliedEyes;
       sprite.paintedAtlas = atlas;
+    } else if (sprite.paintedMouth !== appliedMouth || sprite.paintedEyes !== appliedEyes) {
+      updatePortraitFace(sprite.context, atlas.image, frame, sprite.paintedMouth, sprite.paintedEyes, appliedMouth, appliedEyes);
     }
+    sprite.paintedMouth = appliedMouth;
+    sprite.paintedEyes = appliedEyes;
     sprite.layer.classList.add('has-composition');
     return appliedMouth;
   }
@@ -191,9 +293,9 @@ export function createStage(root, catalog) {
     image.addEventListener('load', () => {
       pendingFaces.delete(file);
       loadedFaces.add(file);
-      refreshFaces(performance.now());
-      scheduleFaces();
+      queueFaces();
     }, { once: true });
+    image.addEventListener('error', () => pendingFaces.delete(file), { once: true });
     image.src = file;
   }
 
@@ -216,26 +318,30 @@ export function createStage(root, catalog) {
       const shownMouth = composedMouth ?? mouth;
       if (layer.dataset.mouth !== String(shownMouth)) layer.dataset.mouth = String(shownMouth);
     }
+    trimAtlasCache();
   }
 
   function updateFaces(now) {
     animationFrame = 0;
     refreshFaces(now);
-    scheduleFaces(now);
+    scheduleFaces();
   }
 
-  function scheduleFaces(now = performance.now()) {
+  function queueFaces() {
+    if (!animationFrame) animationFrame = requestAnimationFrame(updateFaces);
+  }
+
+  function scheduleFaces() {
     const speaking = voice?.actor ?? (textActive ? textSpeech.actor : null);
     if (!enabled || ![...sprites].some(([id, sprite]) =>
       canBlink(sprite) ||
       (id === speaking && (sprite.face || sprite.performanceStill || sprite.performanceAction)) ||
-      (!sprite.performanceStopped && sprite.performanceAction && sprite.actionAtlas.ready &&
-        (sprite.performanceAction.loopEndFrame != null || now - sprite.performanceSince < sprite.performanceAction.durationMs)))) {
+      (!sprite.performanceStopped && sprite.performanceAction))) {
       if (animationFrame) cancelAnimationFrame(animationFrame);
       animationFrame = 0;
       return;
     }
-    if (!animationFrame) animationFrame = requestAnimationFrame(updateFaces);
+    queueFaces();
   }
 
   function stopAction(sprite) {
@@ -247,7 +353,9 @@ export function createStage(root, catalog) {
 
   function render(directions, options = {}) {
     const { cue, animate = true, audio = false, volume = .55, voice: speech = null, textSpeech: text = null } = options;
+    if (latestRender?.[1].cue !== cue) preparedRequests.clear();
     latestRender = [directions, options];
+    onStageRequests.clear();
     enabled = animate;
     voice = speech;
     textSpeech = text;
@@ -295,11 +403,15 @@ export function createStage(root, catalog) {
         sprite.key = '';
         sprite.performanceKey = null;
         sprite.performanceAction = null;
-        sprite.actionAtlas = null;
+        clearPerformance(sprite);
         sprite.performanceActionId = null;
         sprite.blink = null;
       }
       if (sprite.detail !== actor.detail) {
+        if (sprite.playback?.index != null && sprite.performanceAction?.crop && actor.detail !== 'tight') {
+          sprite.performanceStopped = true;
+          clearPerformance(sprite);
+        }
         sprite.detail = actor.detail;
         sprite.key = '';
         stopAction(sprite);
@@ -322,12 +434,12 @@ export function createStage(root, catalog) {
         : null);
       if (performanceKey != null && sprite.performanceKey !== performanceKey) {
         sprite.performanceKey = performanceKey;
-        sprite.performanceSince = null;
         sprite.performanceStopped = false;
-        sprite.pendingPerformanceCue = actor.pendingPerformanceAction ? cue : null;
+        sprite.pendingPerformanceCue = cue;
+        clearPerformance(sprite);
         stopAction(sprite);
       }
-      if (sprite.performanceStill !== actor.performanceStill) {
+      if (sprite.performanceStill !== actor.performanceStill || sprite.stillAtlas?.failed) {
         sprite.performanceStill = actor.performanceStill;
         sprite.stillAtlas = portraitAtlas(actor.performanceStill);
       }
@@ -336,24 +448,25 @@ export function createStage(root, catalog) {
       if (performanceKey != null) {
         sprite.performanceActionId = actor.performanceActionId;
       } else if (enabled && !actor.stopAction && !sprite.performanceStopped) {
-        if (sprite.pendingPerformanceCue != null && sprite.pendingPerformanceCue !== cue && sprite.performanceSince == null) {
+        if (sprite.expression !== actor.expression || (sprite.pendingPerformanceCue != null && sprite.pendingPerformanceCue !== cue &&
+            sprite.playback?.index == null && !layer.classList.contains('has-motion'))) {
           sprite.performanceStopped = true;
+          clearPerformance(sprite);
         } else if (sprite.performanceActionId) {
           prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.detail);
-          performanceAction = selectPortraitPerformance(
-            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId,
-            actor.detail, actor.performanceStill?.detail,
+          performanceAction = selectPortraitMotion(
+            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.detail,
           );
-          if (sprite.expression !== actor.expression) stopAction(sprite);
         }
       }
       sprite.expression = actor.expression;
-      if (sprite.performanceAction !== performanceAction) {
+      if (sprite.performanceAction !== performanceAction && sprite.playback?.index == null) {
+        clearPerformance(sprite);
         sprite.performanceAction = performanceAction;
-        sprite.actionAtlas = portraitAtlas(performanceAction);
       }
       if (!enabled || actor.stopAction) {
         sprite.performanceStopped = true;
+        clearPerformance(sprite);
         stopAction(sprite);
         continue;
       }

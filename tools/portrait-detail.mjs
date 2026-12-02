@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -8,6 +8,15 @@ const assetPrefix = '/assets/portrait-detail/';
 const pageName = /^performance-[a-z0-9-]+\.webp$/;
 const script = fileURLToPath(new URL('./render-portrait-detail.py', import.meta.url));
 const readJson = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+const detailFormats = new Map([
+  ['close', { width: 2304, height: 2304, suffix: '', frameRate: 15 }],
+  ['tight', { width: 4096, height: 2560, size: 7168, left: 1536, suffix: '-tight-v1', frameRate: 15 }],
+  ['motion', { width: 1536, height: 1536, suffix: '-motion-v1', frameRate: 30 }],
+  ['tight-motion', { width: 2048, height: 1280, size: 3584, left: 768, suffix: '-tight-motion-v1', frameRate: 30 }],
+]);
+
+export const hasPortraitDetail = detail => detailFormats.has(detail);
+export const isMotionDetail = detail => detailFormats.get(detail)?.frameRate === 30;
 
 function cueFor(characters, params) {
   const cue = ['character', 'variant', 'expression', 'action'].map(name => params.get(name) ?? '');
@@ -20,20 +29,22 @@ function cueFor(characters, params) {
   const stem = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
   const revised = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
   const detail = params.get('detail');
-  const tight = detail === 'tight';
-  return { cue, detail, stem: stem + (revised ? '-brow-v2' : '') + (tight ? '-tight-v1' : '') };
+  const format = detailFormats.get(detail);
+  if (!format || (isMotionDetail(detail) && !action)) return null;
+  return { cue, detail, format, stem: stem + (revised ? '-brow-v2' : '') + format.suffix };
 }
 
-async function cached(output, { cue, stem, detail }) {
+async function cached(output, { cue, stem, detail, format }) {
   try {
     const entry = await readJson(join(output, stem + '.json'));
     const [character, variant, expression, action] = cue;
-    const validSize = detail === 'tight'
-      ? entry.width === 4096 && entry.height === 2560 && entry.crop?.size === 7168 &&
-        entry.crop.left === 1536 && entry.crop.top === 0
-      : entry.width === 2304 && entry.height === 2304 && !entry.crop;
+    const validCrop = format.size
+      ? entry.crop?.size === format.size && entry.crop.left === format.left && entry.crop.top === 0
+      : !entry.crop;
     if (entry.character !== character || entry.variant !== variant || entry.expression !== expression ||
-        entry.action !== action || entry.detail !== detail || !validSize || !entry.frames?.length) return null;
+        entry.action !== action || entry.detail !== detail || entry.width !== format.width ||
+        entry.height !== format.height || (entry.frameRate ?? 15) !== format.frameRate ||
+        !validCrop || !entry.frames?.length) return null;
     const locate = async name => {
       if (!pageName.test(name) || !name.startsWith(stem) ||
           !/^(?:-p[1-9][0-9]*)?\.webp$/.test(name.slice(stem.length))) throw new Error('Invalid atlas page');
@@ -61,7 +72,13 @@ async function configuration(root, output) {
   await mkdir(output, { recursive: true });
   const physicalOutput = await realpath(output);
   if (physicalOutput !== join(local, 'portrait-detail')) return null;
-  return { ...options, characters, output: physicalOutput };
+  const motion = await new Promise(resolve => {
+    execFile(options.renderer, ['--capabilities'], {
+      cwd: physicalOutput, encoding: 'utf8', windowsHide: true, timeout: 3000,
+      env: { ...process.env, TEMP: physicalOutput, TMP: physicalOutput, TMPDIR: physicalOutput },
+    }, (error, capabilities) => resolve(!error && capabilities.trim() === 'motion30'));
+  });
+  return { ...options, characters, motion, output: physicalOutput };
 }
 
 function render(options, { cue, detail }) {
@@ -70,7 +87,7 @@ function render(options, { cue, detail }) {
     const child = spawn(options.python, ['-B', script, '--helpers', options.helpers,
       '--models', options.models, '--lib', options.library, '--renderer', options.renderer,
       '--suzuha-cache-revision', 'brow-v2',
-      '--output', output, ...(detail === 'tight' ? ['--tight'] : []), '--cue', ...cue], {
+      '--output', output, '--detail', detail, '--cue', ...cue], {
       cwd: output, stdio: 'ignore', windowsHide: true,
       env: { ...process.env, TEMP: output, TMP: output, TMPDIR: output },
     });
@@ -91,6 +108,9 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
       const file = join(output, path.slice(assetPrefix.length));
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) return outgoing.writeHead(404).end();
+      if (/-motion-v1(?:-p[1-9][0-9]*)?\.webp$/.test(path)) {
+        outgoing.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      }
       outgoing.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': info.size });
       if (incoming.method === 'HEAD') return outgoing.end();
       const stream = createReadStream(file);
@@ -102,13 +122,13 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
       config ??= configuration(root, output).catch(() => null);
       const options = await config;
       if (params.size === 1) return { status: 200, value: options
-        ? { available: true, tight: true } : { available: false } };
+        ? { available: true, tight: true, ...(options.motion && { motion: true }) } : { available: false } };
       if (!options) return { status: 200, value: null };
       const request = cueFor(options.characters, params);
       if (!request) return { status: 400, value: null };
       const { stem } = request;
       const existing = await cached(output, request);
-      if (existing || head) return { status: 200, value: existing };
+      if (existing || head || (isMotionDetail(request.detail) && !options.motion)) return { status: 200, value: existing };
       if (!pending.has(stem)) {
         if (pending.size >= 16) return { status: 503, value: null };
         const job = tail.then(async () => (await render(options, request)) ? cached(output, request) : null)

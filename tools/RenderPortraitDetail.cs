@@ -22,14 +22,21 @@ internal static class RenderPortraitDetail
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length < 5 || args.Length > 8 || (args.Length >= 6 && args[5] != "--mouth"))
+        if (args.Length == 1 && args[0] == "--capabilities")
+        {
+            Console.WriteLine("motion30");
+            return 0;
+        }
+        if (args.Length < 5 || args.Length > 9 || (args.Length >= 6 && args[5] != "--mouth"))
             return 2;
         bool useNeutralSmileEyebrows = false;
         bool tightCrop = false;
+        bool compactMotion = false;
         for (int index = 6; index < args.Length; index++)
         {
             if (args[index] == "--neutral-smile-eyebrows") useNeutralSmileEyebrows = true;
             else if (args[index] == "--tight-crop") tightCrop = true;
+            else if (args[index] == "--motion-30") compactMotion = true;
             else return 2;
         }
         string libraryDir = args[2];
@@ -43,7 +50,7 @@ internal static class RenderPortraitDetail
         try
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
-                args.Length >= 6, useNeutralSmileEyebrows, tightCrop);
+                args.Length >= 6, useNeutralSmileEyebrows, tightCrop, compactMotion);
         }
         catch (Exception error)
         {
@@ -59,10 +66,12 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        bool useNeutralSmileEyebrows, bool tightCrop)
+        bool useNeutralSmileEyebrows, bool tightCrop, bool compactMotion)
     {
-        int width = tightCrop ? TightWidth : size;
-        int height = tightCrop ? TightHeight : size;
+        int cropDivisor = compactMotion ? 2 : 1;
+        int width = tightCrop ? TightWidth / cropDivisor : size;
+        int height = tightCrop ? TightHeight / cropDivisor : size;
+        int ticksPerFrame = compactMotion ? 2 : 4;
         var renderWindow = new NativeWindow();
         renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = width, Height = height });
         try
@@ -150,13 +159,13 @@ internal static class RenderPortraitDetail
                     if (frameCount == 1)
                     {
                         Advance(emote, int.Parse(columns[5], CultureInfo.InvariantCulture), updateSelectors);
-                        SaveSample(emote, player, timelineDirectory, "000", width, height, sampleMouth, useNeutralSmileEyebrows);
+                        SaveSample(emote, player, timelineDirectory, "000", width, height, size, sampleMouth, useNeutralSmileEyebrows, compactMotion);
                         continue;
                     }
                     for (int frame = 0; frame < frameCount; frame++)
                     {
-                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, sampleMouth, useNeutralSmileEyebrows);
-                        Advance(emote, 4, updateSelectors);
+                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, size, sampleMouth, useNeutralSmileEyebrows, compactMotion);
+                        Advance(emote, ticksPerFrame, updateSelectors);
                     }
                 }
             }
@@ -244,7 +253,7 @@ internal static class RenderPortraitDetail
     private static readonly float[] MouthApertures = { 0, 2, 5 };
 
     private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int width, int height,
-        bool sampleMouth, bool useNeutralSmileEyebrows)
+        int size, bool sampleMouth, bool useNeutralSmileEyebrows, bool compactMotion)
     {
         if (!sampleMouth)
         {
@@ -268,6 +277,7 @@ internal static class RenderPortraitDetail
 
         // Each sample is taken at the exact same timeline tick. Keeping the original eye
         // values for the first three states preserves the authored expression or gesture.
+        byte[] baseSample = null;
         for (int eyes = 0; eyes < 2; eyes++)
         {
             if (eyes != 0)
@@ -277,18 +287,74 @@ internal static class RenderPortraitDetail
             {
                 player.SetVariable("face_talk", MouthApertures[mouth], 0, 0);
                 emote.Update(0);
-                string name = frame + "-" + (eyes * MouthApertures.Length + mouth) + ".bgra.gz";
-                using (var output = File.Create(Path.Combine(directory, name)))
-                using (var compressed = new GZipStream(output, CompressionLevel.Fastest))
+                string name = Path.Combine(directory, frame + "-" + (eyes * MouthApertures.Length + mouth));
+                byte[] pixels = emote.RenderToBuffer(width, height);
+                if (compactMotion)
                 {
-                    byte[] pixels = emote.RenderToBuffer(width, height);
-                    compressed.Write(pixels, 0, pixels.Length);
+                    SaveTile(name + ".tile", pixels, baseSample, width, height, size, eyes != 0);
+                    if (baseSample == null)
+                        baseSample = pixels;
+                }
+                else
+                {
+                    using (var output = File.Create(name + ".bgra.gz"))
+                    using (var compressed = new GZipStream(output, CompressionLevel.Fastest))
+                        compressed.Write(pixels, 0, pixels.Length);
                 }
             }
         }
         foreach (var value in saved)
             player.SetVariable(value.Key, value.Value, 0, 0);
         emote.Update(0);
+    }
+
+    private static bool IsTilePixel(byte[] pixels, byte[] reference, int offset)
+    {
+        if (reference == null)
+            return pixels[offset + 3] != 0;
+        return pixels[offset] != reference[offset] || pixels[offset + 1] != reference[offset + 1] ||
+               pixels[offset + 2] != reference[offset + 2] || pixels[offset + 3] != reference[offset + 3];
+    }
+
+    // Keep only the body bounds or visible differential patch in the transient files.
+    // Both branches use the same alpha and channel checks as the legacy Python packer.
+    private static void SaveTile(string path, byte[] pixels, byte[] reference, int width, int height, int size, bool face)
+    {
+        int left = width, top = height, right = 0, bottom = 0;
+        int stride = width * 4;
+        for (int y = 0; y < height; y++)
+        {
+            int row = y * stride;
+            int first = 0;
+            while (first < width && !IsTilePixel(pixels, reference, row + first * 4))
+                first++;
+            if (first == width)
+                continue;
+            int last = width - 1;
+            while (last > first && !IsTilePixel(pixels, reference, row + last * 4))
+                last--;
+            left = Math.Min(left, first);
+            top = Math.Min(top, y);
+            right = Math.Max(right, last + 1);
+            bottom = y + 1;
+        }
+        int tileWidth = right - left;
+        int tileHeight = bottom - top;
+        bool valid = tileWidth > 0 && tileHeight > 0;
+        if (reference != null)
+            valid = valid && tileWidth <= (face ? size * .4 : size / 10) &&
+                tileHeight <= (face ? size * .25 : size / 10);
+
+        using (var output = new BinaryWriter(File.Create(path)))
+        {
+            output.Write(valid ? left : 0);
+            output.Write(valid ? top : 0);
+            output.Write(valid ? tileWidth : 0);
+            output.Write(valid ? tileHeight : 0);
+            if (valid)
+                for (int y = top; y < bottom; y++)
+                    output.Write(pixels, y * stride + left * 4, tileWidth * 4);
+        }
     }
 
     private static void SaveFrame(Emote emote, string path, int width, int height)

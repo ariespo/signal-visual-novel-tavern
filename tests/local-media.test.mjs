@@ -222,11 +222,43 @@ test('routes high-detail requests to the local renderer and rejects unknown deta
     assert.deepEqual(JSON.parse(availability.body), { available: false });
     assert.equal((await httpRequest(path + '&' + portraitQuery, { headers, server })).status, 200);
     assert.equal((await httpRequest('/portrait-performance?detail=tight&' + portraitQuery, { headers, server })).status, 200);
+    for (const detail of ['motion', 'tight-motion']) {
+      const motion = '/portrait-performance?detail=' + detail;
+      const result = await httpRequest(motion + '&' + portraitQuery, { headers, server });
+      assert.equal(result.status, 200, detail);
+      assert.equal(JSON.parse(result.body), null);
+      assert.equal((await httpRequest(motion + '&character=actor&variant=uniform', { headers, server })).status, 400);
+    }
     assert.equal((await httpRequest('/portrait-performance?detail=other&' + portraitQuery, { headers, server })).status, 400);
     assert.equal((await httpRequest('/assets/portrait-detail/performance-unknown.webp', { headers, server })).status, 404);
     assert.equal(upstreamRequests.length, count);
   } finally {
     await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('caches versioned compact atlas pages and keeps legacy pages fresh', async () => {
+  const directory = join(fixtureDirectory, 'portrait-detail');
+  const compact = 'performance-actor-uniform-default-nod-tight-motion-v1-p1.webp';
+  const legacy = 'performance-actor-uniform-default-nod-tight-v1-p1.webp';
+  const files = [compact, legacy].map(name => join(directory, name));
+  await mkdir(directory);
+  await Promise.all(files.map(file => writeFile(file, 'image fixture')));
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, portraitDetailRoot: fixtureDirectory });
+  await start(server);
+  try {
+    const headers = { Origin: tavernOrigin, Connection: 'close' };
+    const first = await httpRequest('/assets/portrait-detail/' + compact, { headers, server });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers['cache-control'], 'private, max-age=31536000, immutable');
+    assert.equal(first.headers['access-control-allow-origin'], tavernOrigin);
+    const second = await httpRequest('/assets/portrait-detail/' + legacy, { headers, server });
+    assert.equal(second.status, 200);
+    assert.equal(second.headers['cache-control'], 'no-store');
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all(files.map(file => unlink(file)));
+    await rmdir(directory);
   }
 });
 

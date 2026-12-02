@@ -47,6 +47,28 @@ test('keeps the near portrait out of the legacy whole-face frame bank and uses a
   assert.match(ready.performanceStill.src, /\/assets\/portrait-detail\//u);
 });
 
+test('retries a temporary portrait bridge failure on replay and remembers unsupported combinations', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
+  const cue = [...identity, 'close'];
+  let attempts = 0;
+  const catalog = setup(async () => {
+    if (++attempts === 1) throw new Error('Portrait render queue is busy');
+    return detailed;
+  });
+  assert.equal(await catalog.requestPerformance(...cue), null);
+  assert.equal(catalog.awaitingPerformance(...cue), false);
+  assert.equal(catalog.requestPerformance(...cue), null);
+  assert.equal(attempts, 1);
+  t.mock.timers.tick(3000);
+  assert.equal(catalog.awaitingPerformance(...cue), true);
+  assert.equal((await catalog.requestPerformance(...cue)).height, 2304);
+  assert.equal(attempts, 2);
+  const unsupported = setup(async () => null);
+  assert.equal(await unsupported.requestPerformance(...cue), null);
+  t.mock.timers.tick(3000);
+  assert.equal(unsupported.awaitingPerformance(...cue), false);
+});
+
 test('requests a cropped high-resolution atlas only for suitable close shots and keeps the same framing', async () => {
   const tight = {
     ...detailed, detail: 'tight', width: 4096, height: 2560,

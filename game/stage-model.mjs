@@ -54,13 +54,17 @@ const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 40
 
 function normalizePerformance(entry, assetUrl) {
   if (!entry) return null;
-  const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop } = entry;
+  const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop, frameRate = 15 } = entry;
+  const compactMotion = detail === 'motion' || detail === 'tight-motion';
   if (![character, variant, expression, action].every(value => typeof value === 'string') ||
       !character || !variant || !Number.isInteger(durationMs) || (action ? durationMs <= 0 : durationMs !== 0) ||
       !dimension(width) || !dimension(height) || !Array.isArray(frames) || !frames.length ||
-      (!action && frames.length !== 1) || !['', 'close', 'tight'].includes(detail)) return null;
-  if (detail === 'tight'
-    ? crop?.size !== 7168 || crop.top !== 0 || !Number.isInteger(crop.left) || crop.left * 2 + width !== crop.size
+      (!action && (frames.length !== 1 || compactMotion)) ||
+      (!compactMotion && !['', 'close', 'tight'].includes(detail)) ||
+      frameRate !== (compactMotion ? 30 : 15)) return null;
+  const cropSize = detail === 'tight' ? 7168 : detail === 'tight-motion' ? 3584 : 0;
+  if (cropSize
+    ? crop?.size !== cropSize || crop.top !== 0 || !Number.isInteger(crop.left) || crop.left * 2 + width !== crop.size
     : Boolean(crop)) return null;
   const looping = loopStartFrame != null || loopEndFrame != null;
   if (looping && (!action || !Number.isInteger(loopStartFrame) || !Number.isInteger(loopEndFrame) ||
@@ -82,14 +86,14 @@ function normalizePerformance(entry, assetUrl) {
   })) return null;
   return {
     src: assetUrl(pages[0].src), pages: pages.map(page => ({ ...page, src: assetUrl(page.src) })),
-    detail, width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop,
+    detail, width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop, frameRate,
     hasBlink: frames.some(frame => frame.blink?.some(Boolean)),
   };
 }
 
 export function createStageCatalog({
   local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance,
-  detailAvailable = false, tightDetailAvailable = false,
+  detailAvailable = false, tightDetailAvailable = false, motionDetailAvailable = false,
 } = {}) {
   const getLocal = (name) => local.includes(name) ? assetUrl('/assets/local/' + name) : '';
   const detailPortrait = (character, variant, state) => getLocal(`close-${character}-${variant}-${state}.webp`);
@@ -102,17 +106,21 @@ export function createStageCatalog({
     recorded.get(performanceKey(character, variant, expression, action, detail)) ?? null;
   const groups = new Map();
   const requests = new Map();
+  const retryAfter = new Map();
+  const coolingDown = key => (retryAfter.get(key) ?? 0) > Date.now();
   function canLoadPerformance(character, variant, expression, action, detail = '') {
     const model = groups.get(character)?.variants.get(variant);
-    return Boolean((!detail || (detail === 'close' && detailAvailable) || (detail === 'tight' && tightDetailAvailable)) &&
+    return Boolean((!detail || (detail === 'close' && detailAvailable) || (detail === 'tight' && tightDetailAvailable) ||
+      (action && motionDetailAvailable && (detail === 'motion' || detail === 'tight-motion'))) &&
       loadPerformance && model?.installed &&
       (!expression || model.actions.get(expression)?.staticState) &&
       (!action || (model.actions.has(action) && !model.actions.get(action).staticState)));
   }
   function requestPerformance(character, variant, expression = '', action = '', detail = '') {
     const key = performanceKey(character, variant, expression, action, detail);
-    if (!canLoadPerformance(character, variant, expression, action, detail) || recorded.has(key)) return null;
+    if (!canLoadPerformance(character, variant, expression, action, detail) || recorded.has(key) || coolingDown(key)) return null;
     if (requests.has(key)) return requests.get(key);
+    retryAfter.delete(key);
     const path = detail ? detailPerformance : importedPerformance;
     const pending = Promise.resolve().then(() => loadPerformance(character, variant, expression, action, detail)).then(entry => {
       if (!entry || performanceKey(entry.character, entry.variant, entry.expression, entry.action, entry.detail) !== key) return null;
@@ -123,11 +131,11 @@ export function createStageCatalog({
       requests.set(key, null);
       return performance;
     }, () => {
+      requests.delete(key);
       if (detail) {
-        requests.set(key, null);
+        retryAfter.set(key, Date.now() + 3000);
         return null;
       }
-      requests.delete(key);
       return undefined;
     });
     requests.set(key, pending);
@@ -199,8 +207,11 @@ export function createStageCatalog({
   }
   return {
     characters: groups, effects: registeredEffects, detailPortrait, findPerformance, requestPerformance,
-    awaitingPerformance: (...cue) => canLoadPerformance(...cue) && requests.get(performanceKey(...cue)) !== null,
-    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, tightDetailAvailable,
+    awaitingPerformance: (...cue) => {
+      const key = performanceKey(...cue);
+      return canLoadPerformance(...cue) && requests.get(key) !== null && !coolingDown(key);
+    },
+    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, tightDetailAvailable, motionDetailAvailable,
     nativeFace: createNativeFaceCatalog(local),
   };
 }
@@ -218,6 +229,20 @@ export function selectPortraitPerformance(catalog, character, variant, expressio
   if (exact || !detail || detail === minimumDetail) return exact;
   return selectPortraitPerformance(catalog, character, variant, expression, action,
     lowerPortraitDetail(detail), minimumDetail);
+}
+
+export function portraitMotionDetails(catalog, detail) {
+  const legacy = detail === 'tight' ? ['close', 'tight', ''] : detail ? ['close', ''] : [''];
+  if (!catalog.motionDetailAvailable) return legacy;
+  return detail === 'tight' ? ['tight-motion', 'motion', ...legacy] : ['motion', ...legacy];
+}
+
+export function selectPortraitMotion(catalog, character, variant, expression, action, detail) {
+  for (const quality of portraitMotionDetails(catalog, detail)) {
+    const performance = catalog.findPerformance(character, variant, expression, action, quality);
+    if (performance) return performance;
+  }
+  return null;
 }
 
 export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
@@ -247,14 +272,13 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const route = [actor.character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
     const performanceAction = motion && gesture
-      ? selectPortraitPerformance(catalog, ...route, gesture.id, detail, performanceStill?.detail) : null;
+      ? selectPortraitMotion(catalog, ...route, gesture.id, detail) : null;
     const detailStill = highDetail && catalog.detailPortrait(actor.character, variant.id, stillState?.id ?? 'still');
     // Imported timeline and selector previews are rendered at 448 px for the catalog.
     const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
     // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
-    const pending = !performanceAction && gesture && (catalog.awaitingPerformance(...route, gesture.id, detail) ||
-      (detail === 'tight' && !performanceStill?.crop && catalog.awaitingPerformance(...route, gesture.id, 'close')) ||
-      (!performanceStill?.detail && catalog.awaitingPerformance(...route, gesture.id)));
+    const pending = !performanceAction && gesture && portraitMotionDetails(catalog, detail)
+      .some(quality => catalog.awaitingPerformance(...route, gesture.id, quality));
     let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
     if (playing && highDetail) {
       const detailAction = catalog.detailPortrait(actor.character, variant.id, playing.id);

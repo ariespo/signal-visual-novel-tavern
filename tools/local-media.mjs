@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { createFloorMedia } from './floor-media.mjs';
-import { createPortraitDetail } from './portrait-detail.mjs';
+import { createPortraitDetail, hasPortraitDetail, isMotionDetail } from './portrait-detail.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 47842;
@@ -60,8 +60,9 @@ function portraitQuery(rawQuery) {
   }
   const [character, variant, expression, action, detail] = portraitFields.map(field => params.get(field) ?? '');
   if (params.has('detail')) {
-    if (detail !== 'close' && detail !== 'tight') return null;
+    if (!hasPortraitDetail(detail)) return null;
     if (params.size === 1) return '?detail=' + detail;
+    if (isMotionDetail(detail) && !action) return null;
   }
   if (!identifier.test(character) || !identifier.test(variant) ||
       (expression && !expressionId.test(expression)) || (action && !actionId.test(action))) return null;

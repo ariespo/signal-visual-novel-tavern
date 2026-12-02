@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBlinkClock } from '../game/portrait-performance.mjs';
+import { createStageCatalog, resolveStageFrame } from '../game/stage-model.mjs';
+import {
+  advancePortraitPlayback, portraitFrameIndex, portraitPageWindow, updatePortraitFace,
+} from '../game/portrait-composition.mjs';
 
 test('measures each 2–4 second wait from the last actual blink onset', () => {
   const draws = [0, .5, 1, 0];
@@ -32,4 +36,78 @@ test('keeps separate actors independent and starts a fresh wait when the stage r
   assert.equal(first(12_500, true), 'closed');
   assert.equal(second(12_500, true), 'open');
   assert.equal(second(13_500, true), 'closed');
+});
+
+test('retains consecutive motion samples over a delayed page or browser callback', () => {
+  const entry = { frameRate: 30, frames: Array(3).fill({}) };
+  const playback = { index: null, due: null, stalledAt: null };
+  assert.equal(advancePortraitPlayback(entry, playback, 0, 'ready'), 'advanced');
+  assert.equal(advancePortraitPlayback(entry, playback, 16.7, 'ready'), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 34, 'waiting'), 'hold');
+  assert.equal(playback.index, 0);
+  assert.equal(advancePortraitPlayback(entry, playback, 350, 'ready'), 'advanced');
+  assert.equal(playback.index, 1);
+  assert.equal(advancePortraitPlayback(entry, playback, 360, 'ready'), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 367, 'ready'), 'advanced');
+  assert.equal(playback.index, 2);
+  assert.equal(advancePortraitPlayback(entry, playback, 392, 'ready'), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 400, 'ready'), 'finished');
+  assert.equal(portraitFrameIndex(entry, 34), 1);
+  assert.equal(portraitFrameIndex({ frames: entry.frames }, 34), 0);
+});
+
+test('prefetches the actual page sequence within budget and wraps loop pages', () => {
+  const pages = Array(4).fill({ atlasWidth: 100, atlasHeight: 100 });
+  const entry = {
+    pages, frames: [0, 0, 1, 1, 2, 3].map(page => ({ page })),
+    loopStartFrame: 2, loopEndFrame: 6,
+  };
+  assert.deepEqual([...portraitPageWindow(entry, 0, 22000)], [0, 1]);
+  assert.deepEqual([...portraitPageWindow(entry, 5, 30000)], [3, 1, 2]);
+  assert.deepEqual([...portraitPageWindow(entry, 4, 1)], [2]);
+  const playback = { index: null, due: null, stalledAt: null };
+  assert.equal(advancePortraitPlayback(entry, playback, 200, 'waiting'), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 5199, 'waiting'), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 5200, 'waiting'), 'finished');
+  assert.equal(advancePortraitPlayback(entry, playback, 240, 'failed'), 'finished');
+});
+
+test('restores only the old facial patch region when the underlying pose holds', () => {
+  const frame = { body: [10, 10, 120, 120, 20, 20], mouth: [null, [12, 30, 7, 8, 18, 23]] };
+  const calls = [];
+  const context = {
+    clearRect: (...values) => calls.push(['clear', ...values]),
+    drawImage: (image, ...values) => calls.push(['draw', ...values]),
+  };
+  updatePortraitFace(context, {}, frame, 1, 'open', 0, 'open');
+  assert.deepEqual(calls, [['clear', 18, 23, 7, 8], ['draw', 10, 13, 5, 8, 20, 23, 5, 8]]);
+});
+
+test('keeps full-detail stills and binds compact 30 fps motion independently', async () => {
+  const character = 'suzuha', variant = 'a', expression = 'timeline-020', action = 'timeline-050';
+  const asset = (detail, crop, width, height, gesture = '') => ({
+    character, variant, expression, action: gesture, detail, crop, width, height,
+    src: `/assets/portrait-detail/performance-suzuha-${detail}.webp`,
+    durationMs: gesture ? 67 : 0, frameRate: gesture ? 30 : 15,
+    frames: Array(gesture ? 2 : 1).fill({ body: [0, 0, 5, 5, 0, 0], mouth: [null, null, null] }),
+  });
+  const still = asset('tight', { size: 7168, left: 1536, top: 0 }, 4096, 2560);
+  const compact = asset('tight-motion', { size: 3584, left: 768, top: 0 }, 2048, 1280, action);
+  const catalog = createStageCatalog({
+    characters: [{ id: character, variants: [{ id: variant, still: `${character}/${variant}/still.webp`, actions: [
+      { id: expression, src: `${character}/${variant}/${expression}.webp`, durationMs: 0 },
+      { id: action, src: `${character}/${variant}/${action}.webp`, durationMs: 67 },
+    ] }] }],
+    detailAvailable: true, tightDetailAvailable: true, motionDetailAvailable: true,
+    loadPerformance: (char, outfit, mood, gesture) => gesture ? compact : still,
+  });
+  assert.equal(catalog.requestPerformance(character, variant, expression, '', 'tight-motion'), null);
+  assert.ok(await catalog.requestPerformance(character, variant, expression, '', 'tight'));
+  assert.ok(await catalog.requestPerformance(character, variant, expression, action, 'tight-motion'));
+  const [portrait] = resolveStageFrame({ actors: [{
+    id: character, character, variant, expression, action, halfBody: true, scale: 3.1,
+  }] }, catalog).actors;
+  assert.equal(portrait.performanceStill.width, 4096);
+  assert.equal(portrait.performanceAction.width, 2048);
+  assert.equal(portrait.performanceAction.frameRate, 30);
 });
