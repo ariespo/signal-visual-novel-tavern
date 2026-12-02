@@ -19,7 +19,8 @@ internal static class RenderPortraitDetail
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 5 && (args.Length != 6 || args[5] != "--mouth"))
+        if (args.Length < 5 || args.Length > 7 || (args.Length >= 6 && args[5] != "--mouth")
+            || (args.Length == 7 && args[6] != "--neutral-smile-eyebrows"))
             return 2;
         string libraryDir = args[2];
         AppDomain.CurrentDomain.AssemblyResolve += (sender, eventArgs) =>
@@ -31,7 +32,8 @@ internal static class RenderPortraitDetail
             throw new InvalidOperationException("Could not select the FreeMote library directory.");
         try
         {
-            return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture), args.Length == 6);
+            return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
+                args.Length >= 6, args.Length == 7);
         }
         catch (Exception error)
         {
@@ -46,7 +48,8 @@ internal static class RenderPortraitDetail
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth)
+    private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
+        bool useNeutralSmileEyebrows)
     {
         var renderWindow = new NativeWindow();
         renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = size, Height = size });
@@ -134,12 +137,12 @@ internal static class RenderPortraitDetail
                     if (frameCount == 1)
                     {
                         Advance(emote, int.Parse(columns[5], CultureInfo.InvariantCulture), updateSelectors);
-                        SaveSample(emote, player, timelineDirectory, "000", size, sampleMouth);
+                        SaveSample(emote, player, timelineDirectory, "000", size, sampleMouth, useNeutralSmileEyebrows);
                         continue;
                     }
                     for (int frame = 0; frame < frameCount; frame++)
                     {
-                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), size, sampleMouth);
+                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), size, sampleMouth, useNeutralSmileEyebrows);
                         Advance(emote, 4, updateSelectors);
                     }
                 }
@@ -227,7 +230,8 @@ internal static class RenderPortraitDetail
     }
     private static readonly float[] MouthApertures = { 0, 2, 5 };
 
-    private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int size, bool sampleMouth)
+    private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int size,
+        bool sampleMouth, bool useNeutralSmileEyebrows)
     {
         if (!sampleMouth)
         {
@@ -238,6 +242,16 @@ internal static class RenderPortraitDetail
         var saved = new Dictionary<string, float>();
         foreach (string variable in new[] { "face_talk", "face_eye_open", "face_eye_open_l", "face_eye_open_r" })
             saved.Add(variable, player.GetVariable(variable));
+        if (useNeutralSmileEyebrows)
+        {
+            float eyebrow = player.GetVariable("face_eyebrow");
+            // Both B models have red eyebrow textures throughout their smile branch.
+            if (eyebrow >= 31f && eyebrow <= 49f)
+            {
+                saved.Add("face_eyebrow", eyebrow);
+                player.SetVariable("face_eyebrow", 0f, 0, 0);
+            }
+        }
 
         // Each sample is taken at the exact same timeline tick. Keeping the original eye
         // values for the first three states preserves the authored expression or gesture.

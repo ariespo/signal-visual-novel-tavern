@@ -17,7 +17,9 @@ function cueFor(characters, params) {
   if (!model || (expression && !actions.some(entry => entry.id === expression && entry.durationMs === 0)) ||
       (action && !actions.some(entry => entry.durationMs > 0 && (entry.id === action ||
         (action === 'nod' && entry.label === 'うん'))))) return null;
-  return { cue, stem: ['performance', character, variant, expression || 'default', action || 'still'].join('-') };
+  const stem = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
+  const revised = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
+  return { cue, stem: revised ? stem + '-brow-v1' : stem };
 }
 
 async function cached(output, { cue, stem }) {

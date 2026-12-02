@@ -1,5 +1,6 @@
 import { createNativeFaceCatalog } from './portrait-performance.mjs';
 import { assetUrl } from './asset-url.mjs';
+import { frameCloseActors } from './close-framing.mjs';
 
 const playable = /\.(?:png|webp|avif|gif|jpe?g|webm|mp4)$/i;
 const movie = /\.(?:webm|mp4)$/i;
@@ -210,6 +211,7 @@ export function selectPortraitPerformance(catalog, character, variant, expressio
 
 export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
   const actors = [];
+  const closeActors = [];
   const taken = new Set();
   for (const [index, actor] of (directions.actors ?? []).entries()) {
     if (!actor?.id || taken.has(actor.id)) continue;
@@ -240,9 +242,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       if (performanceStill?.detail || (playing.preview && !detailAction)) playing = null;
       else if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
     }
-    // The box spans 93% of the stage. Keep its top 37% inside the viewport at the default anchor.
-    const scale = inRange(actor.scale, 1, .1, actor.halfBody ? 2.86 : 2.5);
-    actors.push({
+    const portrait = {
       id: actor.id, character: actor.character, expression, detail,
       still: detailStill || fallbackStill, variant: variant.id,
       performanceStill, performanceAction, performanceActionId: gesture?.id, pendingPerformanceAction: Boolean(pending),
@@ -250,8 +250,8 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       detailedStill: Boolean(detailStill),
       x: inRange(actor.x, 50, -20, 120),
       y: inRange(actor.y, 100, 0, 160),
-      scale,
-      anchorOffset: actor.halfBody ? scale * 63 : 0,
+      scale: inRange(actor.scale, 1, .1, actor.halfBody ? 6.4 : 2.5),
+      anchorOffset: 0,
       z: Math.round(inRange(actor.z, index, -49, 999)),
       flip: Boolean(actor.flip),
       face: stillState || detail ? null : catalog.nativeFace(actor.character, variant.id),
@@ -259,9 +259,12 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       actionCue: actor.actionCue,
       stopAction: Boolean(actor.stopAction),
       action: playing,
-    });
+    };
+    actors.push(portrait);
+    if (actor.halfBody) closeActors.push({ portrait, fixed: actor.fixedPosition });
     taken.add(actor.id);
   }
+  frameCloseActors(closeActors);
   const focus = taken.has(directions.focus) ? directions.focus : null;
   for (const actor of actors) actor.focused = !focus || actor.id === focus;
 

@@ -28,9 +28,20 @@ def sample_at(source, frame, state):
     return Image.frombytes('RGBA', (SIZE, SIZE), pixels, 'raw', 'BGRA')
 
 
+def has_red_smile_eyebrows(actor, variant):
+    return actor == 'suzuha' and variant in ('b', 'b-4')
+
+
+def detail_stem(actor, variant, expression, action):
+    name = f'performance-{actor}-{variant}-{expression or "default"}-{action or "still"}'
+    if has_red_smile_eyebrows(actor, variant):
+        return name + '-brow-v1'
+    return name
+
+
 def pack_detail(output, sources, actor, variant, cue, count, **_):
     expression, action, duration = cue
-    name = f'performance-{actor}-{variant}-{expression or "default"}-{action or "still"}'
+    name = detail_stem(actor, variant, expression, action)
     pages, frames, tiles = [], [], []
     x = y = shelf = width = 0
 
@@ -125,8 +136,18 @@ def main():
     sys.path.insert(0, str(args.helpers))
     import export_performance as original
 
+    invoke = original.invoke
+
+    def invoke_detail(command, cwd):
+        model_directory = Path(command[1]).parent
+        if has_red_smile_eyebrows(model_directory.parent.name, model_directory.name):
+            command = [*command, '--neutral-smile-eyebrows']
+        return invoke(command, cwd)
+
     original.SIZE = SIZE
+    original.stem = detail_stem
     original.pack_cue = pack_detail
+    original.invoke = invoke_detail
     try:
         if args.cue:
             original.render_single(args, *args.cue)

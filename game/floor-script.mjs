@@ -48,7 +48,10 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
     const value = params.get('站位');
     const x = positionFrom(value);
     if (x === undefined) warn(`无法识别站位：${value}`);
-    else state.x = x;
+    else {
+      state.x = x;
+      state.fixedPosition = !positions.has(value);
+    }
   }
   if (params.has('远近')) {
     const value = params.get('远近');
@@ -71,7 +74,10 @@ function updatePortrait(role, previous, params, resolveExpression, warn) {
   };
   if (state.y !== undefined || offsetY) actor.y = (state.y ?? 100) + offsetY;
   if (state.z !== undefined || framing.z) actor.z = (state.z ?? 0) + framing.z;
-  if (framing.halfBody) actor.halfBody = true;
+  if (framing.halfBody) {
+    actor.halfBody = true;
+    if (state.fixedPosition) actor.fixedPosition = true;
+  }
   if (framing.highDetail) actor.highDetail = true;
   if (state.expression) {
     const expression = resolveExpression?.(role.id, variant, state.expression);

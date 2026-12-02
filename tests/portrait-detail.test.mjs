@@ -176,3 +176,31 @@ test('keeps the middle lab coat poses at a consistent height below taller co-sta
   assert.ok(abTop < 12 && cTop < 12, 'retain suitable foreground size at this depth');
   assert.ok(Math.abs(abTop - cTop) < 2, 'the same character should not jump when changing pose');
 });
+
+test('frames one close portrait tighter and keeps both faces clear in a paired close shot', () => {
+  const catalog = createStageCatalog({
+    characters: [...exampleCharacters,
+      { id: 'kurisu', variants: [{ id: 'ab-2', still: 'kurisu/ab-2/still.webp' }] },
+      { id: 'mayuri', variants: [{ id: 'b', still: 'mayuri/b/still.webp' }] },
+    ],
+  });
+  const { graph } = compileFloorScript([
+    '椎名真由理|站位=中|远近=近|单人近景',
+    '场景|设备室',
+    '阿万音铃羽|服装=常服|姿势=B|站位=中|远近=近|近景',
+    '牧濑红莉栖|服装=白大褂|姿势=AB|站位=左|远近=近|双人近景',
+    '牧濑红莉栖|站位=75%|按指定百分比站位',
+  ].join('\n'), floorOptions(catalog));
+
+  const [mayuri] = resolveStageFrame(graph['floor-1'], catalog).actors;
+  const [suzuha, kurisu] = resolveStageFrame(graph['floor-3'], catalog).actors;
+  const [, fixedKurisu] = resolveStageFrame(graph['floor-4'], catalog).actors;
+  const eyeY = (actor, pixel) => actor.y + .93 * (
+    actor.anchorOffset - actor.scale * 100 * (1 - pixel / 2304)
+  );
+  assert.ok(mayuri.scale > 5.5 && mayuri.scale < 6);
+  assert.ok(eyeY(mayuri, 278) >= 30 && eyeY(mayuri, 278) <= 36);
+  assert.ok(suzuha.x - kurisu.x > 30, 'both faces need their own space');
+  assert.ok(Math.abs(eyeY(suzuha, 232) - eyeY(kurisu, 363)) < 3);
+  assert.equal(fixedKurisu.x, 75);
+});
