@@ -31,3 +31,11 @@ A Japanese neighborhood indoor swimming pool, empty between afternoon sessions. 
 ```text
 A compact rentable photography studio in a modest Japanese building circa 2010, set up for costume portraits during the day. Eye-level view from near the doorway with a wide floor-level standing space. A gray-beige seamless paper roll curves naturally onto the rear floor, one black softbox on either side positioned out of the middle, a wheeled stand, a small camera tripod near a side wall, spare rolls and folded reflector at the edge, subdued clothing rack with generic fabric off to one side. Muted off-white wall and gray-green shadows, diffused daylight through a side window, matte smooth backdrop with creases, a few tape marks on the worn floor, no intense camera flashes. No people and no finished photos on display.
 ```
+
+## 乐队排练室
+
+[band-rehearsal-room.webp](band-rehearsal-room.webp)
+
+```text
+A small ordinary rented band rehearsal room in a 2010 Japanese neighborhood music studio. Eye level from the side of the entrance, muted charcoal olive acoustic panels, dull beige wall blocks, scuffed wooden or gray rubber floor carrying realistic coiled cables mostly along the walls. Put a compact drum kit backed into the rear-left or side wall and familiar guitar/bass amplifiers, a couple of instruments correctly supported by stands, one microphone stand to the side, equipment cases and the beginning of a bench. Keep an open standing spot in the middle foreground. Low cool gray-green ceiling fluorescent light, a little warm worn wood and dust, nuanced realistic surfaces. A private practice room with no audience or concert rig, no people.
+```
