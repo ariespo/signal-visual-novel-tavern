@@ -47,3 +47,11 @@ A small ordinary rented band rehearsal room in a 2010 Japanese neighborhood musi
 ```text
 A compact independent Tokyo magazine editorial office in summer circa 2010. Mild off-center eye-level wide view along the clear passage between gray desks. Used but orderly papers, plain document trays, stacks of sample magazines facing away, filing cabinets, a modest photocopier, restrained period LCD monitors and wired telephones; soft daylight through venetian blinds hitting one edge, weak pale green overhead fluorescent illumination. Muted sage and beige laminate surfaces, gray green shadows and small ochre folders, quiet vacant swivel chairs, material texture from years of use. Leave open floor in the central aisle for a dialogue scene; convey small editorial office, not a shiny modern call center or futuristic newsroom. No people, no intelligible text or corporate logos.
 ```
+
+## 时间机器内部
+
+[time-machine-interior.webp](time-machine-interior.webp)
+
+```text
+Interior of an original fictional compact temporal survey capsule, with its own utilitarian cabin design as though built from late-2000s industrial and scientific parts. Grounded believable tight geometry, viewpoint at standing eye level from the rear access area, slightly asymmetric view of a narrow center walkway and an inset analog command panel across the cabin. Small chunky tube-backed dials, a modest green phosphor monochrome instrument screen, simple amber status lamps, bolt seams, curved gray-green interior bulkheads, laced cable looms in channels, canvas harnesses and scuffed deck. Subdued local amber and cyan pools, midtones preserved for visible sprite faces, quiet dramatic atmosphere without flashy light or glossy futuristic spaceship styling. No circular portal, recognizably generic independently designed equipment and no external view. No people, logos, numbers or readable console text.
+```

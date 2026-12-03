@@ -64,6 +64,7 @@ const bundledSceneSources = [
   ['摄影棚', 'photo-studio', ['摄影工作室', '室内摄影棚']],
   ['乐队排练室', 'band-rehearsal-room', ['排练室', '乐队练习室']],
   ['编辑部办公室', 'editorial-office', ['编辑部', '杂志编辑部']],
+  ['时间机器内部', 'time-machine-interior', ['时间机器舱内', '时间机器驾驶舱']],
 ];
 
 const periods = { a: '白天', e: '夕阳', n: '夜晚' };
