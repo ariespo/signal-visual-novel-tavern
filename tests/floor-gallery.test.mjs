@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { floorMusicNameCatalog } from '../game/floor-music.mjs';
 import { createFloorGallery, floorOptions } from '../game/floor-resources.mjs';
-import { floorSceneAssets } from '../game/floor-scenes.mjs';
+import { floorSceneAssets, floorSceneGroups, resolveFloorSceneImage } from '../game/floor-scenes.mjs';
 import { compileFloorScript } from '../game/floor-script.mjs';
 
 test('shows playable music under the canonical floor names in catalog order', () => {
@@ -45,6 +46,44 @@ test('distinguishes the route venues and restores their installed scenes to the 
   for (const [, code] of scenes) assert.equal(floorSceneAssets.get('bg' + code), 'scene-bg' + code);
   assert.deepEqual(createFloorGallery(new Map(), id => installed.get(id)).scenes,
     scenes.map(([label, code]) => ({ label, src: '/scene-bg' + code + '.webp' })));
+});
+
+test('resolves bundled convention hall cues in the story and lists the same image in the gallery', () => {
+  const cues = ['漫展馆内', '同人展馆内', '漫展摊位区', '漫展室内', '同人展室内', 'convention-hall'];
+  const text = cues.map(cue => `场景|${cue}\n旁白|走进展馆。`).join('\n');
+  const { graph, warnings } = compileFloorScript(text, floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(Object.values(graph).map(node => node.scene), cues.map(() => 'convention-hall'));
+
+  const resolveLocal = asset => asset === 'background-lab' ? '/local-lab.webp' : '';
+  const sceneImage = id => resolveFloorSceneImage(id, resolveLocal);
+  const src = new URL('../assets/scenes/convention-hall.webp', import.meta.url).href;
+  assert.equal(sceneImage('convention-hall'), src);
+  assert.deepEqual(createFloorGallery(new Map(), sceneImage).scenes.find(scene => scene.label === '漫展馆内'),
+    { label: '漫展馆内', src });
+  assert.equal(sceneImage('workshop'), '/local-lab.webp');
+});
+
+test('packages every bundled floor background as a 3072 by 1728 WebP', () => {
+  const sceneImage = id => resolveFloorSceneImage(id, () => '');
+  const bundled = floorSceneGroups.map(scene => sceneImage(scene.default)).filter(Boolean);
+  assert.ok(bundled.length > 0);
+  for (const src of bundled) {
+    const header = readFileSync(new URL(src));
+    assert.equal(header.toString('ascii', 0, 4), 'RIFF', src);
+    assert.equal(header.toString('ascii', 8, 12), 'WEBP', src);
+    const chunk = header.toString('ascii', 12, 16);
+    let size;
+    if (chunk === 'VP8X') {
+      size = [header.readUIntLE(24, 3) + 1, header.readUIntLE(27, 3) + 1];
+    } else if (chunk === 'VP8 ') {
+      size = [header.readUInt16LE(26) & 0x3fff, header.readUInt16LE(28) & 0x3fff];
+    } else if (chunk === 'VP8L') {
+      const dimensions = header.readUInt32LE(21);
+      size = [(dimensions & 0x3fff) + 1, ((dimensions >>> 14) & 0x3fff) + 1];
+    }
+    assert.deepEqual(size, [3072, 1728], src);
+  }
 });
 
 const renamedTracks = [

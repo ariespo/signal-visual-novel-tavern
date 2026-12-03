@@ -58,17 +58,31 @@ const sceneSources = [
   ["汽车内后排视角", ["076e1"], ["车内", "出租车内"]],
 ];
 
+const bundledSceneSources = [
+  ['漫展馆内', 'convention-hall', ['同人展馆内', '漫展摊位区', '漫展室内', '同人展室内']],
+];
+
 const periods = { a: '白天', e: '夕阳', n: '夜晚' };
 const sceneId = code => legacyScenes.get(code)?.[0] ?? 'bg' + code;
 
-export const floorSceneGroups = sceneSources.map(([name, codes, aliases = []]) => ({
-  name,
-  default: sceneId(codes[0]),
-  variants: codes.length > 1
-    ? Object.fromEntries(codes.map(code => [periods[code[3]], sceneId(code)]))
-    : {},
-  aliases,
-}));
+export const floorSceneGroups = [
+  ...sceneSources.map(([name, codes, aliases = []]) => ({
+    name,
+    default: sceneId(codes[0]),
+    variants: codes.length > 1
+      ? Object.fromEntries(codes.map(code => [periods[code[3]], sceneId(code)]))
+      : {},
+    aliases,
+  })),
+  ...bundledSceneSources.map(([name, id, aliases = []]) => ({ name, default: id, variants: {}, aliases })),
+];
 
 export const floorSceneAssets = new Map(sceneSources.flatMap(([, codes]) =>
   codes.map(code => [sceneId(code), legacyScenes.get(code)?.[1] ?? 'scene-bg' + code])));
+
+const bundledSceneUrls = new Map(bundledSceneSources.map(([, id]) =>
+  [id, new URL('../assets/scenes/' + id + '.webp', import.meta.url).href]));
+
+export function resolveFloorSceneImage(scene, resolveLocal) {
+  return bundledSceneUrls.get(scene) ?? resolveLocal(floorSceneAssets.get(scene) ?? 'background-lab');
+}

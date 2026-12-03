@@ -12,6 +12,7 @@ export const floorScenes = new Map([
 
 for (const id of floorSceneAssets.keys()) floorScenes.set(id, id);
 for (const { name, default: defaultId, aliases, variants } of floorSceneGroups) {
+  floorScenes.set(defaultId, defaultId);
   for (const label of [name, ...aliases]) {
     floorScenes.set(label, defaultId);
     for (const [time, id] of Object.entries(variants)) floorScenes.set(`${label}-${time}`, id);

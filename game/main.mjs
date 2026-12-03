@@ -20,7 +20,7 @@ import { createSaveSlots, writeSaveSlot } from './save-slots.mjs';
 import { compileFloorScript } from './floor-script.mjs';
 import { createFloorGallery, floorOptions } from './floor-resources.mjs';
 import { floorMusicNameCatalog } from './floor-music.mjs';
-import { floorSceneAssets } from './floor-scenes.mjs';
+import { resolveFloorSceneImage } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
@@ -202,7 +202,7 @@ function media(role, extensions) {
 const images = ['png', 'webp', 'jpg'];
 const audioFormats = ['opus', 'flac', 'ogg', 'mp3', 'wav'];
 function sceneImage(scene) {
-  return media(floorSceneAssets.get(scene) ?? 'background-lab', images);
+  return resolveFloorSceneImage(scene, asset => media(asset, images));
 }
 const tracks = new Map(floorMusicNameCatalog.map(({ id, asset }) => [id, media(asset, audioFormats)]));
 const titleSound = media('title-audio', audioFormats) || media('title-music', audioFormats);
