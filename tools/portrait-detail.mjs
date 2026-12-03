@@ -11,8 +11,9 @@ const readJson = async file => JSON.parse((await readFile(file, 'utf8')).replace
 const detailFormats = new Map([
   ['close', { width: 2304, height: 2304, suffix: '', frameRate: 15 }],
   ['tight', { width: 4096, height: 2560, size: 7168, left: 1536, suffix: '-tight-v1', frameRate: 15 }],
-  ['motion', { width: 1536, height: 1536, suffix: '-motion-v1', frameRate: 30 }],
-  ['tight-motion', { width: 2048, height: 1280, size: 3584, left: 768, suffix: '-tight-motion-v1', frameRate: 30 }],
+  ['motion', { width: 1536, height: 1536, suffix: '-motion-v2', legacySuffix: '-motion-v1', frameRate: 30 }],
+  ['tight-motion', { width: 2048, height: 1280, size: 3584, left: 768,
+    suffix: '-tight-motion-v2', legacySuffix: '-tight-motion-v1', frameRate: 30 }],
 ]);
 
 export const hasPortraitDetail = detail => detailFormats.has(detail);
@@ -26,15 +27,18 @@ function cueFor(characters, params) {
   if (!model || (expression && !actions.some(entry => entry.id === expression && entry.durationMs === 0)) ||
       (action && !actions.some(entry => entry.durationMs > 0 && (entry.id === action ||
         (action === 'nod' && entry.label === 'うん'))))) return null;
-  const stem = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
+  const name = ['performance', character, variant, expression || 'default', action || 'still'].join('-');
   const revised = character === 'suzuha' && (variant === 'b' || variant === 'b-4');
   const detail = params.get('detail');
   const format = detailFormats.get(detail);
   if (!format || (isMotionDetail(detail) && !action)) return null;
-  return { cue, detail, format, stem: stem + (revised ? '-brow-v2' : '') + format.suffix };
+  const base = name + (revised ? '-brow-v2' : '');
+  return { cue, detail, format, stem: base + format.suffix,
+    legacyStem: format.legacySuffix && base + format.legacySuffix };
 }
 
-async function cached(output, { cue, stem, detail, format }) {
+async function cached(output, request, stem = request.stem) {
+  const { cue, detail, format } = request;
   try {
     const entry = await readJson(join(output, stem + '.json'));
     const [character, variant, expression, action] = cue;
@@ -108,7 +112,7 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
       const file = join(output, path.slice(assetPrefix.length));
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) return outgoing.writeHead(404).end();
-      if (/-motion-v1(?:-p[1-9][0-9]*)?\.webp$/.test(path)) {
+      if (/-motion-v[12](?:-p[1-9][0-9]*)?\.webp$/.test(path)) {
         outgoing.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
       }
       outgoing.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': info.size });
@@ -127,7 +131,8 @@ export function createPortraitDetail(root = fileURLToPath(new URL('../.local/', 
       const request = cueFor(options.characters, params);
       if (!request) return { status: 400, value: null };
       const { stem } = request;
-      const existing = await cached(output, request);
+      const existing = await cached(output, request) ??
+        (request.legacyStem ? await cached(output, request, request.legacyStem) : null);
       if (existing || head || (isMotionDetail(request.detail) && !options.motion)) return { status: 200, value: existing };
       if (!pending.has(stem)) {
         if (pending.size >= 16) return { status: 503, value: null };

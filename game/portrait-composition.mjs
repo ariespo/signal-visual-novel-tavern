@@ -1,6 +1,10 @@
 const legacyFrameRate = 15;
 const maxPlaybackDelay = 5000;
 
+function isCompactMotion(entry) {
+  return entry.detail === 'motion' || entry.detail === 'tight-motion';
+}
+
 function frameRate(entry) {
   return entry.frameRate ?? legacyFrameRate;
 }
@@ -23,21 +27,23 @@ export function nextPortraitFrame(entry, index) {
 
 export function portraitPageWindow(entry, index, pixelBudget, maxPages = 4) {
   const pages = new Set();
+  // Keep the current and next compact page even when several actors split the soft budget.
+  const minimum = isCompactMotion(entry) ? 2 : 1;
   let pixels = 0;
   for (let remaining = entry.frames.length; index !== null && remaining--; index = nextPortraitFrame(entry, index)) {
     const page = entry.frames[index].page ?? 0;
     if (pages.has(page)) continue;
     const tile = entry.pages[page];
     pixels += tile.atlasWidth * tile.atlasHeight;
-    if (pages.size && pixels > pixelBudget) break;
+    if (pages.size >= minimum && pixels > pixelBudget) break;
     pages.add(page);
     if (pages.size === Math.min(entry.pages.length, maxPages)) break;
   }
   return pages;
 }
 
-export function advancePortraitPlayback(entry, playback, now, readiness) {
-  const next = nextPortraitFrame(entry, playback.index);
+export function advancePortraitPlayback(entry, playback, now, readiness, readyFrame) {
+  let next = nextPortraitFrame(entry, playback.index);
   if (playback.due !== null && now + 0.25 < playback.due) return 'hold';
   if (next === null || readiness === 'failed') return 'finished';
   if (readiness !== 'ready') playback.stalledAt ??= now;
@@ -47,9 +53,17 @@ export function advancePortraitPlayback(entry, playback, now, readiness) {
   if (readiness !== 'ready') return 'hold';
   const interval = 1000 / frameRate(entry);
   const due = playback.due ?? now;
+  let steps = 1;
+  if (readyFrame && isCompactMotion(entry) && now - due >= interval * 2) {
+    // A long delay can lose one overdue sample. Keep later samples visible.
+    const candidate = nextPortraitFrame(entry, next);
+    if (candidate !== null && readyFrame(candidate)) {
+      next = candidate;
+      steps = 2;
+    }
+  }
   playback.index = next;
-  // Recover time after a decode stall while keeping each sample visible for at least half a frame interval.
-  playback.due = Math.max(due + interval, now + interval / 2);
+  playback.due = Math.max(due + interval * steps, now + interval / 2);
   playback.stalledAt = null;
   playback.delayedMs = delayedMs;
   return 'advanced';

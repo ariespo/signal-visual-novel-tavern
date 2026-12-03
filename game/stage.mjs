@@ -178,7 +178,9 @@ export function createStage(root, catalog) {
     for (const quality of qualities) {
       const entry = catalog.findPerformance(...route, quality);
       if (entry) {
-        primePerformance(entry, action);
+        // Active motions maintain their own page window. Reopening the first pages
+        // on each dialogue step would compete with the pages they are about to paint.
+        if (!action || preparing) primePerformance(entry, action);
         return;
       }
       if (!catalog.awaitingPerformance(...route, quality)) {
@@ -193,8 +195,8 @@ export function createStage(root, catalog) {
         if (performance === undefined) return;
         const onStage = onStageRequests.has(key);
         if (!onStage && !preparedRequests.has(key)) return;
-        if (performance) primePerformance(performance, action);
-        else prepareComposition(...route, detail, !onStage);
+        if (!performance) prepareComposition(...route, detail, !onStage);
+        else if (!action || !onStage) primePerformance(performance, action);
         if (onStage && latestRender) render(...latestRender);
         else trimAtlasCache();
       });
@@ -220,9 +222,10 @@ export function createStage(root, catalog) {
     sprite.playback = null;
     sprite.actionPages = null;
     sprite.pageWindowStart = null;
+    sprite.pageWindowBudget = null;
   }
 
-  function motionPageBudget() {
+  function motionPagePlan() {
     const stills = new Set();
     let motions = 0;
     for (const sprite of sprites.values()) {
@@ -232,22 +235,25 @@ export function createStage(root, catalog) {
     }
     let available = atlasPixelBudget;
     for (const atlas of stills) available -= atlas.pixels;
-    return Math.max(0, Math.min(available, activeMotionBudget)) / Math.max(1, motions);
+    return {
+      budget: Math.max(0, Math.min(available, activeMotionBudget)) / Math.max(1, motions),
+      concurrent: motions > 1,
+    };
   }
 
-  function actionFrame(sprite, entry, now) {
+  function actionFrame(sprite, entry, now, { budget, concurrent }) {
     const playback = sprite.playback ??= { index: null, due: null, stalledAt: null };
     const next = nextPortraitFrame(entry, playback.index);
     let readiness = 'ready';
     if (next !== null) {
-      if (sprite.pageWindowStart !== next) {
-        const budget = motionPageBudget();
+      if (sprite.pageWindowStart !== next || sprite.pageWindowBudget !== budget) {
         const previous = sprite.actionPages;
         const pages = sprite.actionPages = new Map();
         for (const page of portraitPageWindow(entry, next, budget)) {
-          pages.set(page, previous?.get(page) ?? portraitAtlas(entry.pages[page]));
+          pages.set(page, previous?.get(page) ?? portraitAtlas(entry.pages[page], playback.index === null));
         }
         sprite.pageWindowStart = next;
+        sprite.pageWindowBudget = budget;
       }
       const atlas = sprite.actionPages.get(entry.frames[next].page ?? 0);
       const openingPage = playback.index === null && [...sprite.actionPages.values()][1];
@@ -255,7 +261,10 @@ export function createStage(root, catalog) {
         (playback.stalledAt === null || now - playback.stalledAt < 450);
       readiness = atlas.failed ? 'failed' : atlas.ready && !holdingOpening ? 'ready' : 'waiting';
     }
-    const step = advancePortraitPlayback(entry, playback, now, readiness);
+    const readyFrame = concurrent
+      ? index => sprite.actionPages?.get(entry.frames[index].page ?? 0)?.ready
+      : undefined;
+    const step = advancePortraitPlayback(entry, playback, now, readiness, readyFrame);
     if (step === 'finished') {
       sprite.performanceStopped = true;
       clearPerformance(sprite);
@@ -268,9 +277,9 @@ export function createStage(root, catalog) {
     return { index: playback.index, atlas };
   }
 
-  function composePortrait(sprite, now, mouth, eyes, legacyBlink) {
+  function composePortrait(sprite, now, pagePlan, mouth, eyes, legacyBlink) {
     const action = enabled && !sprite.performanceStopped && sprite.performanceAction;
-    const sample = action && actionFrame(sprite, action, now);
+    const sample = action && actionFrame(sprite, action, now, pagePlan);
     if (sprite.stillAtlas?.ready) sprite.stillFallback = null;
     const still = readyStill(sprite);
     const entry = sample ? action : still?.entry;
@@ -331,6 +340,7 @@ export function createStage(root, catalog) {
   }
 
   function refreshFaces(now) {
+    const pagePlan = motionPagePlan();
     const voiceMouth = enabled && voice ? mouthAtTime(voice, voice.clock()) : 0;
     textActive = enabled && Boolean(textSpeech) && textSpeech.active?.() !== false;
     const textMouth = textActive ? textSpeech.shape() : 0;
@@ -345,7 +355,7 @@ export function createStage(root, catalog) {
       if (still.getAttribute('src') !== file) still.src = file;
       if (layer.dataset.eyes !== eyes) layer.dataset.eyes = eyes;
       const atlasMouth = id === voice?.actor ? voiceAperture(mouth) : mouth;
-      const composedMouth = composePortrait(sprite, now, atlasMouth, eyes, eyes !== 'open' && loadedFaces.has(selected));
+      const composedMouth = composePortrait(sprite, now, pagePlan, atlasMouth, eyes, eyes !== 'open' && loadedFaces.has(selected));
       const shownMouth = composedMouth ?? mouth;
       if (layer.dataset.mouth !== String(shownMouth)) layer.dataset.mouth = String(shownMouth);
     }

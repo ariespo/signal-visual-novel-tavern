@@ -287,19 +287,21 @@ test('allows another request for a supported portrait after a render failure', a
 
 test('caches versioned compact atlas pages and keeps legacy pages fresh', async () => {
   const directory = join(fixtureDirectory, 'portrait-detail');
-  const compact = 'performance-actor-uniform-default-nod-tight-motion-v1-p1.webp';
+  const compact = ['v1', 'v2'].map(version => `performance-actor-uniform-default-nod-tight-motion-${version}-p1.webp`);
   const legacy = 'performance-actor-uniform-default-nod-tight-v1-p1.webp';
-  const files = [compact, legacy].map(name => join(directory, name));
+  const files = [...compact, legacy].map(name => join(directory, name));
   await mkdir(directory);
   await Promise.all(files.map(file => writeFile(file, 'image fixture')));
   const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, portraitDetailRoot: fixtureDirectory });
   await start(server);
   try {
     const headers = { Origin: tavernOrigin, Connection: 'close' };
-    const first = await httpRequest('/assets/portrait-detail/' + compact, { headers, server });
-    assert.equal(first.status, 200);
-    assert.equal(first.headers['cache-control'], 'private, max-age=31536000, immutable');
-    assert.equal(first.headers['access-control-allow-origin'], tavernOrigin);
+    for (const page of compact) {
+      const result = await httpRequest('/assets/portrait-detail/' + page, { headers, server });
+      assert.equal(result.status, 200);
+      assert.equal(result.headers['cache-control'], 'private, max-age=31536000, immutable');
+      assert.equal(result.headers['access-control-allow-origin'], tavernOrigin);
+    }
     const second = await httpRequest('/assets/portrait-detail/' + legacy, { headers, server });
     assert.equal(second.status, 200);
     assert.equal(second.headers['cache-control'], 'no-store');
@@ -307,6 +309,51 @@ test('caches versioned compact atlas pages and keeps legacy pages fresh', async 
     await new Promise(resolve => server.close(resolve));
     await Promise.all(files.map(file => unlink(file)));
     await rmdir(directory);
+  }
+});
+
+test('serves an existing compact atlas until a complete repacked atlas is available', async () => {
+  const root = await mkdtemp(join(fixtureDirectory, 'portrait-pack-'));
+  const directory = join(root, 'portrait-detail');
+  const catalog = join(root, 'catalog.json');
+  const config = join(root, 'portrait-detail-config.json');
+  const files = [];
+  const addFile = async (path, text) => {
+    await writeFile(path, text);
+    files.push(path);
+  };
+  await Promise.all([
+    addFile(catalog, JSON.stringify({ characters: [{ id: 'actor', variants: [{ id: 'uniform',
+      actions: [{ id: 'nod', durationMs: 100 }] }] }] })),
+    addFile(config, JSON.stringify({ catalog, helpers: root, models: root, library: root,
+      renderer: process.execPath, python: process.execPath })),
+  ]);
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, portraitDetailRoot: root });
+  await start(server);
+  try {
+    const route = '/portrait-performance?detail=motion&character=actor&variant=uniform&action=nod';
+    const load = async () => {
+      const result = await httpRequest(route, { headers: { Origin: tavernOrigin }, server });
+      assert.equal(result.status, 200);
+      return JSON.parse(result.body)?.src;
+    };
+    assert.equal(await load(), undefined);
+    const previous = 'performance-actor-uniform-default-nod-motion-v1';
+    const repacked = 'performance-actor-uniform-default-nod-motion-v2';
+    for (const stem of [previous, repacked]) {
+      await addFile(join(directory, stem + '.json'), JSON.stringify({
+        character: 'actor', variant: 'uniform', expression: '', action: 'nod', detail: 'motion',
+        width: 1536, height: 1536, frameRate: 30, src: stem + '.webp', frames: [{}],
+      }));
+      if (stem === repacked) assert.equal(await load(), '/assets/portrait-detail/' + previous + '.webp');
+      await addFile(join(directory, stem + '.webp'), 'image fixture');
+      assert.equal(await load(), '/assets/portrait-detail/' + stem + '.webp');
+    }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all(files.map(file => unlink(file)));
+    await rmdir(directory);
+    await rmdir(root);
   }
 });
 

@@ -19,7 +19,8 @@ ATLAS_SIZE = 4096
 SUZUHA_CACHE_REVISION = 'brow-v1'
 DETAIL = 'close'
 COMPACT_DETAILS = ('motion', 'tight-motion')
-DETAIL_SUFFIXES = {'close': '', 'tight': '-tight-v1', 'motion': '-motion-v1', 'tight-motion': '-tight-motion-v1'}
+DETAIL_SUFFIXES = {'close': '', 'tight': '-tight-v1', 'motion': '-motion-v2', 'tight-motion': '-tight-motion-v2'}
+MOTION_PAGE_WIDTHS = (2048, 2304, 2560, 2816, 3072)
 TILE_HEADER = Struct('<4i')
 
 
@@ -73,10 +74,98 @@ def detail_stem(actor, variant, expression, action):
     return name + DETAIL_SUFFIXES[DETAIL]
 
 
-def pack_detail(output, sources, actor, variant, cue, count, **_):
-    expression, action, duration = cue
-    name = detail_stem(actor, variant, expression, action)
-    compact = DETAIL in COMPACT_DETAILS
+def save_page(output, name, pages, width, height, tiles, *, compact):
+    atlas = Image.new('RGBA', (width, height))
+    for tile, origin in tiles:
+        atlas.paste(tile, origin)
+    suffix = f'-p{len(pages)}' if pages else ''
+    file = output / (name + suffix + '.webp')
+    temporary = file.with_suffix('.tmp')
+    encoding = {'quality': 88} if compact else {'lossless': True, 'exact': True}
+    atlas.save(temporary, format='WEBP', method=2, **encoding)
+    temporary.replace(file)
+    pages.append({'src': file.name, 'atlasWidth': width, 'atlasHeight': height})
+
+
+def read_frame_tiles(sources, frame):
+    source = sources if isinstance(sources, Path) else sources[frame]
+    tiles = load_tiles(source, frame)
+    if tiles[0][1] is None:
+        raise ValueError(f'Empty portrait at frame {frame}')
+    return tiles
+
+
+def frame_metadata(coordinates, page):
+    entry = {'body': coordinates[0], 'mouth': [None, *coordinates[1:3]], 'blink': coordinates[3:]}
+    if page:
+        entry['page'] = page
+    return entry
+
+
+def motion_shelves(tiles, width_limit):
+    positions = []
+    x = y = shelf = width = 0
+    for frame, index, tile_width, tile_height in tiles:
+        if tile_width > width_limit:
+            return None
+        if x + tile_width > width_limit:
+            x, y, shelf = 0, y + shelf, 0
+        positions.append((frame, index, x, y))
+        x += tile_width
+        width = max(width, x)
+        shelf = max(shelf, tile_height)
+        if y + shelf > ATLAS_SIZE:
+            return None
+    return width, y + shelf, positions
+
+
+def motion_page_layout(batch):
+    # Fit tall body tiles first so the smaller face patches fill the remaining shelf space.
+    tiles = [(frame, index, tile.width + 1, tile.height + 1) for frame, patches in enumerate(batch)
+             for index, (tile, _) in enumerate(patches) if tile is not None]
+    regular_layout = motion_shelves(tiles, MOTION_PAGE_WIDTHS[-1])
+    tiles.sort(key=lambda tile: tile[3], reverse=True)
+    layouts = (motion_shelves(tiles, width) for width in MOTION_PAGE_WIDTHS)
+    return min((layout for layout in (*layouts, regular_layout) if layout is not None),
+               key=lambda layout: layout[0] * layout[1], default=None)
+
+
+def pack_compact_detail(output, sources, name, count):
+    pages, frames = [], []
+    batch = []
+    layout = None
+
+    def flush():
+        width, height, positions = layout
+        coordinates = [[None] * len(patches) for patches in batch]
+        placed = []
+        for frame, index, x, y in positions:
+            tile, bounds = batch[frame][index]
+            coordinates[frame][index] = [x, y, tile.width, tile.height, bounds[0], bounds[1]]
+            placed.append((tile, (x, y)))
+        page = len(pages)
+        save_page(output, name, pages, width, height, placed, compact=True)
+        frames.extend(frame_metadata(entry, page) for entry in coordinates)
+
+    for frame in range(count):
+        patches = read_frame_tiles(sources, frame)
+        batch.append(patches)
+        candidate = motion_page_layout(batch)
+        if candidate is None and len(batch) > 1:
+            # Keep all tiles for one frame together and preserve the page order of the action.
+            batch.pop()
+            flush()
+            batch = [patches]
+            candidate = motion_page_layout(batch)
+        if candidate is None:
+            raise ValueError(f'Portrait frame {frame} does not fit on one atlas page')
+        layout = candidate
+
+    flush()
+    return pages, frames
+
+
+def pack_regular_detail(output, sources, name, count):
     pages, frames, tiles = [], [], []
     x = y = shelf = width = 0
 
@@ -91,17 +180,7 @@ def pack_detail(output, sources, actor, variant, cue, count, **_):
 
     def flush():
         nonlocal x, y, shelf, width
-        height = y + shelf
-        atlas = Image.new('RGBA', (width, height))
-        for tile, origin in tiles:
-            atlas.paste(tile, origin)
-        suffix = f'-p{len(pages)}' if pages else ''
-        file = output / (name + suffix + '.webp')
-        temporary = file.with_suffix('.tmp')
-        encoding = {'quality': 88} if compact else {'lossless': True, 'exact': True}
-        atlas.save(temporary, format='WEBP', method=2, **encoding)
-        temporary.replace(file)
-        pages.append({'src': file.name, 'atlasWidth': width, 'atlasHeight': height})
+        save_page(output, name, pages, width, y + shelf, tiles, compact=False)
         tiles.clear()
         x = y = shelf = width = 0
 
@@ -115,11 +194,7 @@ def pack_detail(output, sources, actor, variant, cue, count, **_):
         return [sx, sy, tile.width, tile.height, bounds[0], bounds[1]]
 
     for frame in range(count):
-        source = sources if isinstance(sources, Path) else sources[frame]
-        frame_tiles = load_tiles(source, frame)
-        body = frame_tiles[0]
-        if body[1] is None:
-            raise ValueError(f'Empty portrait at frame {frame}')
+        frame_tiles = read_frame_tiles(sources, frame)
         bounds = [region for _, region in frame_tiles if region]
 
         # Reserve an entire frame on one page so eye and mouth patches share its texture.
@@ -133,16 +208,18 @@ def pack_detail(output, sources, actor, variant, cue, count, **_):
                 _, cursor = next_position(region, cursor)
             if cursor[1] + cursor[2] > ATLAS_SIZE:
                 raise ValueError(f'Portrait frame {frame} does not fit on one atlas page')
-        frame_entry = {
-            'body': place(*body),
-            'mouth': [None, *(place(*tile) for tile in frame_tiles[1:3])],
-            'blink': [place(*tile) for tile in frame_tiles[3:]],
-        }
-        if pages:
-            frame_entry['page'] = len(pages)
-        frames.append(frame_entry)
+        frames.append(frame_metadata([place(*tile) for tile in frame_tiles], len(pages)))
 
     flush()
+    return pages, frames
+
+
+def pack_detail(output, sources, actor, variant, cue, count, **_):
+    expression, action, duration = cue
+    name = detail_stem(actor, variant, expression, action)
+    compact = DETAIL in COMPACT_DETAILS
+    pack = pack_compact_detail if compact else pack_regular_detail
+    pages, frames = pack(output, sources, name, count)
     entry = {
         'character': actor, 'variant': variant, 'expression': expression, 'action': action,
         'width': VIEWPORT[0], 'height': VIEWPORT[1], 'durationMs': duration,

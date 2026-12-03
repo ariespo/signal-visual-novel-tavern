@@ -72,6 +72,39 @@ test('prefetches the actual page sequence within budget and wraps loop pages', (
   assert.equal(advancePortraitPlayback(entry, playback, 240, 'failed'), 'finished');
 });
 
+test('catches up a late compact action using only decoded frames', () => {
+  const entry = { detail: 'tight-motion', frameRate: 30, frames: Array(8).fill({}) };
+  const playback = { index: null, due: null, stalledAt: null };
+  assert.equal(advancePortraitPlayback(entry, playback, 0, 'ready', () => true), 'advanced');
+  assert.equal(advancePortraitPlayback(entry, playback, 34, 'waiting', () => false), 'hold');
+  assert.equal(advancePortraitPlayback(entry, playback, 169, 'ready', index => index < 3), 'advanced');
+  assert.equal(playback.index, 2);
+  assert.equal(advancePortraitPlayback(entry, playback, 190, 'ready', () => true), 'advanced');
+  assert.equal(playback.index, 3);
+  assert.equal(advancePortraitPlayback(entry, playback, 370, 'ready', () => true), 'advanced');
+  assert.equal(playback.index, 5);
+  assert.equal(advancePortraitPlayback(entry, playback, 387, 'ready', () => true), 'advanced');
+  assert.equal(playback.index, 6);
+  assert.equal(advancePortraitPlayback(entry, playback, 420, 'ready', () => true), 'advanced');
+  assert.equal(playback.index, 7);
+  assert.equal(advancePortraitPlayback(entry, playback, 454, 'ready', () => true), 'finished');
+});
+
+test('reserves the next compact motion page when several actors share the cache', () => {
+  const entry = {
+    detail: 'motion',
+    pages: Array(4).fill({ atlasWidth: 3072, atlasHeight: 3072 }),
+    frames: [0, 0, 1, 1, 2, 3].map(page => ({ page })),
+    loopStartFrame: 2,
+    loopEndFrame: 6,
+  };
+  const perActorBudget = 32 * 1024 * 1024 / 3;
+  assert.deepEqual([...portraitPageWindow(entry, 0, perActorBudget)], [0, 1]);
+  assert.deepEqual([...portraitPageWindow(entry, 5, perActorBudget)], [3, 1]);
+  assert.deepEqual([...portraitPageWindow({ ...entry, detail: 'close' }, 0, perActorBudget)], [0]);
+  assert.deepEqual([...portraitPageWindow(entry, 0, perActorBudget, 1)], [0]);
+});
+
 test('restores only the old facial patch region when the underlying pose holds', () => {
   const frame = { body: [10, 10, 120, 120, 20, 20], mouth: [null, [12, 30, 7, 8, 18, 23]] };
   const calls = [];
