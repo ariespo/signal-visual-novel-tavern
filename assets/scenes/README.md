@@ -23,3 +23,11 @@ An indoor Japanese independent comics convention in a large practical exhibition
 ```text
 A Japanese neighborhood indoor swimming pool, empty between afternoon sessions. Eye-level view standing on the wide poolside deck at a slight diagonal, matte cream and pale blue square non-slip tiles, a realistic long rectangular pool with restrained gray-turquoise water, subdued colored lane ropes, a stainless ladder, starting blocks deep in the distance, tall frosted side windows and a repeating dark ceiling with diffuse daylight. Keep a walkable stretch of dry deck across the bottom and center for dialogue, with the pool offset on one side. The overall grade is muted and cool, with quiet local water caustics and small stains at tile edges, never a luxury spa or waterpark. No people and no swimsuit imagery.
 ```
+
+## 摄影棚
+
+[photo-studio.webp](photo-studio.webp)
+
+```text
+A compact rentable photography studio in a modest Japanese building circa 2010, set up for costume portraits during the day. Eye-level view from near the doorway with a wide floor-level standing space. A gray-beige seamless paper roll curves naturally onto the rear floor, one black softbox on either side positioned out of the middle, a wheeled stand, a small camera tripod near a side wall, spare rolls and folded reflector at the edge, subdued clothing rack with generic fabric off to one side. Muted off-white wall and gray-green shadows, diffused daylight through a side window, matte smooth backdrop with creases, a few tape marks on the worn floor, no intense camera flashes. No people and no finished photos on display.
+```
