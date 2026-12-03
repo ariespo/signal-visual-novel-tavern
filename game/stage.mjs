@@ -1,6 +1,7 @@
 import { portraitMotionDetails, resolveStageFrame, selectPortraitMotion } from './stage-model.mjs';
 import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
+import { loadPortraitAtlasSource } from './portrait-atlas-source.mjs';
 import {
   advancePortraitPlayback, nextPortraitFrame, paintPortrait, portraitMouth, portraitPageWindow, updatePortraitFace, voiceAperture,
 } from './portrait-composition.mjs';
@@ -82,7 +83,7 @@ export function createStage(root, catalog) {
     for (const sprite of sprites.values()) {
       retained.add(sprite.stillAtlas);
       retained.add(sprite.stillFallback?.atlas);
-      retained.add(sprite.paintedAtlas);
+      retained.add(sprite.painted?.atlas);
       for (const atlas of sprite.actionPages?.values() ?? []) retained.add(atlas);
     }
     for (const [source, atlas] of atlases) {
@@ -106,7 +107,7 @@ export function createStage(root, catalog) {
     stillRetries.set(key, retry);
   }
 
-  function portraitAtlas(entry, retry = false) {
+  function portraitAtlas(entry, retry = false, preferBitmap = false) {
     if (!entry) return null;
     if (atlases.has(entry.src)) {
       const atlas = atlases.get(entry.src);
@@ -116,23 +117,26 @@ export function createStage(root, catalog) {
         return atlas;
       }
     }
-    const image = new Image();
-    image.crossOrigin = 'anonymous';
     const { atlasWidth, atlasHeight } = entry.pages?.[0] ?? entry;
     const pixels = atlasWidth * atlasHeight;
-    const atlas = { image, ready: false, failed: false, pixels, cancel };
+    const atlas = { image: null, ready: false, failed: false, pixels, cancel };
+    const controller = new AbortController();
     let settled = false;
     const timeout = setTimeout(() => {
-      finish(false);
-      image.removeAttribute('src');
+      finish(null);
+      controller.abort();
     }, 5000);
-    function finish(ready) {
-      if (settled) return;
+    function finish(image) {
+      if (settled) {
+        image?.close?.();
+        return;
+      }
       settled = true;
       clearTimeout(timeout);
-      atlas.ready = ready;
-      atlas.failed = !ready;
-      if (!ready) {
+      atlas.image = image;
+      atlas.ready = Boolean(image);
+      atlas.failed = !image;
+      if (!image) {
         atlas.failedAt = performance.now();
         cachedAtlasPixels -= atlas.pixels;
         atlas.pixels = 0;
@@ -143,20 +147,15 @@ export function createStage(root, catalog) {
       queueFaces();
     }
     function cancel() {
-      if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      image.removeAttribute('src');
+      controller.abort();
+      atlas.image?.close?.();
+      atlas.image = null;
     }
     atlases.set(entry.src, atlas);
     cachedAtlasPixels += pixels;
-    image.addEventListener('load', () => {
-      if (settled) return;
-      if (typeof image.decode === 'function') image.decode().then(() => finish(true), () => finish(false));
-      else finish(true);
-    }, { once: true });
-    image.addEventListener('error', () => finish(false), { once: true });
-    image.src = entry.src;
+    loadPortraitAtlasSource(entry.src, controller.signal, preferBitmap).then(finish, () => finish(null));
     return atlas;
   }
 
@@ -166,7 +165,9 @@ export function createStage(root, catalog) {
       portraitAtlas(entry, true);
       return;
     }
-    for (const index of portraitPageWindow(entry, 0, activeMotionBudget, 2)) portraitAtlas(entry.pages[index], true);
+    for (const index of portraitPageWindow(entry, 0, activeMotionBudget, 2)) {
+      portraitAtlas(entry.pages[index], true, entry.frameRate === 30);
+    }
   }
 
   function prepareComposition(character, variant, expression, action, detail = '', preparing = false) {
@@ -250,7 +251,7 @@ export function createStage(root, catalog) {
         const previous = sprite.actionPages;
         const pages = sprite.actionPages = new Map();
         for (const page of portraitPageWindow(entry, next, budget)) {
-          pages.set(page, previous?.get(page) ?? portraitAtlas(entry.pages[page], playback.index === null));
+          pages.set(page, previous?.get(page) ?? portraitAtlas(entry.pages[page], playback.index === null, entry.frameRate === 30));
         }
         sprite.pageWindowStart = next;
         sprite.pageWindowBudget = budget;
@@ -273,7 +274,7 @@ export function createStage(root, catalog) {
     if (playback.index === null) return null;
     const frame = entry.frames[playback.index];
     // Retain the drawn page until a later frame is ready. The future window can move past it.
-    const atlas = sprite.actionPages.get(frame.page ?? 0) ?? sprite.paintedAtlas;
+    const atlas = sprite.actionPages.get(frame.page ?? 0) ?? sprite.painted?.atlas;
     return { index: playback.index, atlas };
   }
 
@@ -305,21 +306,22 @@ export function createStage(root, catalog) {
     const frame = entry.frames[index];
     const appliedMouth = portraitMouth(frame, mouth, eyes);
     const appliedEyes = eyes === 'closed' && (frame.blink?.[appliedMouth] || frame.blink?.[0]) ? 'closed' : 'open';
-    const sameBody = sprite.paintedEntry === entry && sprite.paintedIndex === index && sprite.paintedAtlas === atlas;
+    const painted = sprite.painted ??= {};
+    const sameBody = painted.entry === entry && painted.frame === frame && painted.atlas === atlas;
     if (!sameBody) {
       const { canvas } = sprite;
       if (canvas.width !== entry.width) canvas.width = entry.width;
       if (canvas.height !== entry.height) canvas.height = entry.height;
-      if (sprite.paintedEntry !== entry) fitComposition(canvas, entry);
-      paintPortrait(sprite.context, atlas.image, frame, appliedMouth, appliedEyes);
-      sprite.paintedEntry = entry;
-      sprite.paintedIndex = index;
-      sprite.paintedAtlas = atlas;
-    } else if (sprite.paintedMouth !== appliedMouth || sprite.paintedEyes !== appliedEyes) {
-      updatePortraitFace(sprite.context, atlas.image, frame, sprite.paintedMouth, sprite.paintedEyes, appliedMouth, appliedEyes);
+      if (painted.entry !== entry) fitComposition(canvas, entry);
+      paintPortrait(sprite.context, atlas.image, frame, appliedMouth, appliedEyes, painted);
+      painted.entry = entry;
+      painted.frame = frame;
+      painted.atlas = atlas;
+    } else if (painted.mouth !== appliedMouth || painted.eyes !== appliedEyes) {
+      updatePortraitFace(sprite.context, atlas.image, frame, painted.mouth, painted.eyes, appliedMouth, appliedEyes);
     }
-    sprite.paintedMouth = appliedMouth;
-    sprite.paintedEyes = appliedEyes;
+    painted.mouth = appliedMouth;
+    painted.eyes = appliedEyes;
     sprite.layer.classList.add('has-composition');
     return appliedMouth;
   }

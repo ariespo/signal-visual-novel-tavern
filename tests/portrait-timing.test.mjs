@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createBlinkClock } from '../game/portrait-performance.mjs';
 import { createStageCatalog, resolveStageFrame } from '../game/stage-model.mjs';
 import {
-  advancePortraitPlayback, portraitFrameIndex, portraitPageWindow, updatePortraitFace,
+  advancePortraitPlayback, paintPortrait, portraitFrameIndex, portraitPageWindow, updatePortraitFace,
 } from '../game/portrait-composition.mjs';
 
 test('measures each 2–4 second wait from the last actual blink onset', () => {
@@ -114,6 +114,25 @@ test('restores only the old facial patch region when the underlying pose holds',
   };
   updatePortraitFace(context, {}, frame, 1, 'open', 0, 'open');
   assert.deepEqual(calls, [['clear', 18, 23, 7, 8], ['draw', 10, 13, 5, 8, 20, 23, 5, 8]]);
+});
+
+test('clears the previous portrait and its exposed face patch before painting the next pose', () => {
+  const previous = {
+    frame: { body: [1, 2, 120, 100, 40, 60], mouth: [null], blink: [[3, 4, 30, 20, 30, 45]] },
+    mouth: 0,
+    eyes: 'closed',
+  };
+  const frame = { body: [10, 20, 110, 95, 60, 70], mouth: [null] };
+  const image = {};
+  const calls = [];
+  const context = {
+    canvas: { width: 500, height: 400 },
+    clearRect: (...values) => calls.push(['clear', ...values]),
+    drawImage: (...values) => calls.push(['draw', ...values]),
+  };
+
+  paintPortrait(context, image, frame, 0, 'open', previous);
+  assert.deepEqual(calls, [['clear', 30, 45, 130, 115], ['draw', image, 10, 20, 110, 95, 60, 70, 110, 95]]);
 });
 
 test('keeps full-detail stills and binds compact 30 fps motion independently', async () => {

@@ -77,8 +77,22 @@ export function portraitMouth(frame, requested, eyes = 'open') {
   return frame.mouth[requested] ? requested : 0;
 }
 
-export function paintPortrait(context, image, frame, mouth, eyes = 'open') {
-  context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+export function paintPortrait(context, image, frame, mouth, eyes = 'open', previous) {
+  if (previous?.frame) {
+    const [,, width, height, x, y] = previous.frame.body;
+    const patch = portraitPatch(previous.frame, previous.mouth, previous.eyes);
+    if (patch) {
+      const [,, patchWidth, patchHeight, patchX, patchY] = patch;
+      const left = Math.min(x, patchX), top = Math.min(y, patchY);
+      const right = Math.max(x + width, patchX + patchWidth);
+      const bottom = Math.max(y + height, patchY + patchHeight);
+      context.clearRect(left, top, right - left, bottom - top);
+    } else {
+      context.clearRect(x, y, width, height);
+    }
+  } else {
+    context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+  }
   const [sx, sy, width, height, dx, dy] = frame.body;
   context.drawImage(image, sx, sy, width, height, dx, dy, width, height);
   drawPortraitPatch(context, image, portraitPatch(frame, mouth, eyes));
