@@ -39,3 +39,11 @@ A compact rentable photography studio in a modest Japanese building circa 2010, 
 ```text
 A small ordinary rented band rehearsal room in a 2010 Japanese neighborhood music studio. Eye level from the side of the entrance, muted charcoal olive acoustic panels, dull beige wall blocks, scuffed wooden or gray rubber floor carrying realistic coiled cables mostly along the walls. Put a compact drum kit backed into the rear-left or side wall and familiar guitar/bass amplifiers, a couple of instruments correctly supported by stands, one microphone stand to the side, equipment cases and the beginning of a bench. Keep an open standing spot in the middle foreground. Low cool gray-green ceiling fluorescent light, a little warm worn wood and dust, nuanced realistic surfaces. A private practice room with no audience or concert rig, no people.
 ```
+
+## 编辑部办公室
+
+[editorial-office.webp](editorial-office.webp)
+
+```text
+A compact independent Tokyo magazine editorial office in summer circa 2010. Mild off-center eye-level wide view along the clear passage between gray desks. Used but orderly papers, plain document trays, stacks of sample magazines facing away, filing cabinets, a modest photocopier, restrained period LCD monitors and wired telephones; soft daylight through venetian blinds hitting one edge, weak pale green overhead fluorescent illumination. Muted sage and beige laminate surfaces, gray green shadows and small ochre folders, quiet vacant swivel chairs, material texture from years of use. Leave open floor in the central aisle for a dialogue scene; convey small editorial office, not a shiny modern call center or futuristic newsroom. No people, no intelligible text or corporate logos.
+```

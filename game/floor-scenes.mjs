@@ -63,6 +63,7 @@ const bundledSceneSources = [
   ['泳池', 'swimming-pool', ['室内泳池', '游泳馆', '室内游泳池']],
   ['摄影棚', 'photo-studio', ['摄影工作室', '室内摄影棚']],
   ['乐队排练室', 'band-rehearsal-room', ['排练室', '乐队练习室']],
+  ['编辑部办公室', 'editorial-office', ['编辑部', '杂志编辑部']],
 ];
 
 const periods = { a: '白天', e: '夕阳', n: '夜晚' };
