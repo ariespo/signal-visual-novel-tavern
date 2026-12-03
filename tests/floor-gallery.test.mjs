@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { floorMusicNameCatalog } from '../game/floor-music.mjs';
 import { createFloorGallery, floorOptions } from '../game/floor-resources.mjs';
+import { floorSceneAssets } from '../game/floor-scenes.mjs';
 import { compileFloorScript } from '../game/floor-script.mjs';
 
 test('shows playable music under the canonical floor names in catalog order', () => {
@@ -24,6 +25,26 @@ test('shows single scenes and distinct available periods of grouped scenes by au
     { label: '天台-夜晚', src: '/night.webp' },
     { label: '柳林神社-夕阳', src: '/shrine.webp' },
   ]);
+});
+
+test('distinguishes the route venues and restores their installed scenes to the gallery', () => {
+  const scenes = [
+    ['发布会会场', '015a1'], ['会议楼大厅', '022a1_mob'],
+    ['有观众的会议室', '023a1_mob'], ['圆形舞台活动会场', '027a1_mob'],
+    ['高层住宅楼外', '034a1'], ['公寓外廊', '040n1'],
+    ['成田机场第一航站楼', '068n1'],
+  ];
+  const cues = [...scenes, ['会场', '027a1_mob'], ['演出会场', '027a1_mob'],
+    ['漫展会场外-白天', '067a1'], ['同人展会场外-夜晚', '067n1_mob']];
+  const text = cues.map(([name]) => `场景|${name}\n旁白|切换到这个地点。`).join('\n');
+  const { graph, warnings } = compileFloorScript(text, floorOptions({ characters: new Map() }));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(Object.values(graph).map(node => node.scene), cues.map(([, code]) => 'bg' + code));
+
+  const installed = new Map(scenes.map(([, code]) => ['bg' + code, '/scene-bg' + code + '.webp']));
+  for (const [, code] of scenes) assert.equal(floorSceneAssets.get('bg' + code), 'scene-bg' + code);
+  assert.deepEqual(createFloorGallery(new Map(), id => installed.get(id)).scenes,
+    scenes.map(([label, code]) => ({ label, src: '/scene-bg' + code + '.webp' })));
 });
 
 const renamedTracks = [
