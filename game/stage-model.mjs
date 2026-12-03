@@ -282,6 +282,11 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     taken.add(actor.id);
   }
   frameCloseActors(closeActors);
+  const foreground = resolvedActors.find(({ portrait }) => portrait.id === directions.foregroundActor);
+  if (foreground && resolvedActors.length > 1) {
+    // Leave the shot intact and let the selected portrait paint above its co-stars.
+    foreground.portrait.z = Math.max(...resolvedActors.map(({ portrait }) => portrait.z)) + 1;
+  }
   const focus = taken.has(directions.focus) ? directions.focus : null;
   const actors = resolvedActors.map(({ actor, portrait, variant, stillState, gesture }) => {
     const { character, expression, blink } = portrait;

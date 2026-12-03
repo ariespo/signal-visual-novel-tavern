@@ -280,6 +280,44 @@ test('an authored middle shot requests the exact costume and expression atlas wi
 // relevant vertical pixel using the stage's 93% portrait box and bottom origin.
 const middleImageY = (actor, pixel) => actor.y - 93 * actor.scale * (1 - pixel / 2304);
 
+test('keeps later arrivals readable in a crowded floor and carries their foreground through quiet beats', () => {
+  const catalog = createStageCatalog({ characters: [
+    ['suzuha', 'b'], ['moeka', 'a'], ['mayuri', 'ac'], ['kurisu', 'c'], ['ruka', 'ac-2'],
+  ].map(([id, variant]) => ({ id, variants: [{ id: variant, still: `${id}/${variant}/still.webp` }] })) });
+  const options = floorOptions(catalog);
+  const street = '秋叶原商场招牌主街-白天';
+  const prior = compileFloorScript(`场景|${street}\n旁白|分发传单。`, options).graph['floor-1'];
+  const { graph, warnings } = compileFloorScript([
+    '铃羽|服装=常服|姿势=B|站位=左|远近=中|开始吧。',
+    '萌郁|服装=常服|姿势=A|站位=右|远近=近|喝点水。',
+    '真由理|服装=常服|姿势=AC|站位=24%|远近=中|让你久等了。',
+    '红莉栖|服装=常服|姿势=C|站位=50%|远近=中|我带了冰块。',
+    '琉华|服装=巫女服|姿势=AC|站位=76%|远近=中|我也来帮忙。',
+    '冈部伦太郎|帮大忙了。',
+    '旁白|大家来到阴凉处。',
+    '选项|一起喝茶。',
+  ].join('\n'), options, prior);
+  assert.deepEqual(warnings, []);
+
+  const current = graph['floor-5'];
+  const authored = resolveStageFrame({ ...current, foregroundActor: undefined }, catalog).actors;
+  for (const id of ['floor-5', 'floor-6', 'floor-7']) {
+    const actors = resolveStageFrame(graph[id], catalog).actors;
+    assert.deepEqual(actors.map(({ id, x, y, scale }) => [id, x, y, scale]),
+      authored.map(({ id, x, y, scale }) => [id, x, y, scale]));
+    const ruka = actors.find(actor => actor.id === 'ruka');
+    assert.ok(actors.every(actor => actor === ruka || actor.z < ruka.z), 'Ruka must be in front of the existing close portrait');
+  }
+  assert.equal(graph['floor-7'].focus, undefined);
+  assert.equal(authored.find(actor => actor.id === 'moeka').z, 20);
+
+  const continuation = compileFloorScript('旁白|大家休息了一会儿。\n萌郁|……\n场景|设备室\n旁白|回到室内。',
+    options, graph['floor-7']).graph;
+  assert.equal(continuation['floor-1'].foregroundActor, 'ruka');
+  assert.equal(continuation['floor-2'].foregroundActor, 'moeka');
+  assert.equal(continuation['floor-3'].foregroundActor, undefined);
+});
+
 test('places Ruka’s casual middle shot low enough to hide its cut-off calves', () => {
   const { graph, warnings } = compileFloorScript([
     '漆原琉华|服装=私服|姿势=AC|站位=中|远近=中|中景',

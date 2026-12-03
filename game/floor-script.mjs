@@ -96,6 +96,7 @@ export function compileFloorScript(text, options, previousNode) {
   const warnings = [];
   let actorStates = portraitStates.get(previousNode) ?? new Map();
   const visible = new Map(previousNode?.actors?.map(({ action, stopAction, ...actor }) => [actor.id, actor]));
+  let foregroundActor = previousNode?.foregroundActor;
   const replyOptions = [];
   let scene = previousNode?.scene ?? '';
   let lastRenderedScene = scene;
@@ -141,7 +142,10 @@ export function compileFloorScript(text, options, previousNode) {
       continue;
     }
 
-    if (scene !== lastRenderedScene) visible.clear();
+    if (scene !== lastRenderedScene) {
+      visible.clear();
+      foregroundActor = undefined;
+    }
     lastRenderedScene = scene;
     const node = { text: dialogue.text, scene, music: track, actors: [] };
     if (!narration) {
@@ -156,6 +160,7 @@ export function compileFloorScript(text, options, previousNode) {
         actorStates = new Map(actorStates).set(role.id, state);
         visible.set(role.id, actor);
         node.focus = role.id;
+        foregroundActor = role.id;
         if (action !== undefined && action !== '无') {
           actionId = action && resolveAction?.(role.id, actor.variant, resolvedAction);
           if (!actionId) warn(`该模型没有这个动作：${action}`);
@@ -171,6 +176,7 @@ export function compileFloorScript(text, options, previousNode) {
     } else if (previousNode && scene === previousNode.scene) {
       node.actors = [...visible.values()];
     }
+    if (foregroundActor && node.actors.length) node.foregroundActor = foregroundActor;
 
     const id = `floor-${++count}`;
     if (previous) previous.next = id;
@@ -182,6 +188,7 @@ export function compileFloorScript(text, options, previousNode) {
   if (replyOptions.length) {
     if (!previous) {
       previous = { text: '', scene, music: track, actors: scene === lastRenderedScene ? [...visible.values()] : [] };
+      if (foregroundActor && previous.actors.length) previous.foregroundActor = foregroundActor;
       graph['floor-1'] = previous;
       portraitStates.set(previous, actorStates);
     }
