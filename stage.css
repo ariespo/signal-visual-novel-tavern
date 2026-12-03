@@ -29,6 +29,9 @@
 .has-motion > .stage-actor-motion { visibility: visible; }
 .stage-actor-composition, .has-composition > .stage-actor-still { visibility: hidden; }
 .has-composition > .stage-actor-composition { visibility: visible; }
+.stage-actor-live,
+.has-live-portrait > :is(.stage-actor-still, .stage-actor-motion, .stage-actor-composition) { visibility: hidden; }
+.has-live-portrait > .stage-actor-live { visibility: visible; }
 .stage-effect {
   position: absolute;
   inset: 0;

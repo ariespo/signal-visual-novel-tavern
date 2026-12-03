@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -117,6 +117,80 @@ test('a missing launcher PNG responds with 404 without forwarding upstream', asy
     assert.equal(upstreamRequests.length, requestCount);
   } finally {
     await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('serves local E-mote files only with a manifest for the approved Tavern origin', async () => {
+  const root = join(fixtureDirectory, 'emote');
+  const driver = join(root, 'driver');
+  const models = join(root, 'models');
+  const manifest = join(root, 'manifest.json');
+  const files = [join(driver, 'emoteplayer.js'), join(driver, 'emotedriver.js.mem'),
+    join(driver, 'emotedriver.wasm'), join(models, 'actor.emtbytes')];
+  const headers = { Origin: tavernOrigin };
+  await Promise.all([driver, models].map(path => mkdir(path, { recursive: true })));
+  await Promise.all(files.map((path, index) => writeFile(path, 'emote fixture ' + index)));
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, emoteRoot: root });
+  await start(server);
+  try {
+    const requestCount = upstreamRequests.length;
+    const scriptUrl = '/assets/emote/driver/emoteplayer.js';
+    assert.equal((await httpRequest(scriptUrl, { server, headers })).status, 404);
+    await writeFile(manifest, '{"models":[]}');
+    const scenarios = [
+      ['/assets/emote/manifest.json', 'application/json', '{"models":[]}'],
+      [scriptUrl, 'text/javascript', 'emote fixture 0'],
+      ['/assets/emote/driver/emotedriver.js.mem', 'application/octet-stream', 'emote fixture 1'],
+      ['/assets/emote/driver/emotedriver.wasm', 'application/wasm', 'emote fixture 2'],
+      ['/assets/emote/models/actor.emtbytes', 'application/octet-stream', 'emote fixture 3'],
+    ];
+    for (const [url, type, bytes] of scenarios) {
+      const get = await httpRequest(url, { server, headers });
+      assert.equal(get.status, 200);
+      assert.equal(get.headers['content-type'].split(';')[0], type);
+      assert.equal(get.headers['access-control-allow-origin'], tavernOrigin);
+      assert.equal(get.headers['x-content-type-options'], 'nosniff');
+      assert.equal(get.body, bytes);
+      const head = await httpRequest(url, { server, headers, method: 'HEAD' });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers['content-length'], String(Buffer.byteLength(bytes)));
+      assert.equal(head.bytes.length, 0);
+    }
+    assert.equal((await httpRequest(scriptUrl + '?v=1', { server, headers })).status, 400);
+    assert.equal((await httpRequest(scriptUrl, { server, headers, method: 'POST' })).status, 405);
+    assert.equal((await httpRequest(scriptUrl, { server, headers: { Origin: 'https://third.party' } })).status, 403);
+    assert.equal((await httpRequest('/assets/emote/driver/%2e%2e/manifest.json', { server, headers })).status, 404);
+    assert.equal((await httpRequest('/assets/emote/models/emoteplayer.js', { server, headers })).status, 404);
+    assert.equal(upstreamRequests.length, requestCount);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all([...files, manifest].map(path => unlink(path).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    })));
+    await Promise.all([driver, models].map(path => rmdir(path)));
+    await rmdir(root);
+  }
+});
+
+test('keeps E-mote directory links from exposing files outside the configured root', async () => {
+  const root = join(fixtureDirectory, 'emote-junction');
+  const other = join(fixtureDirectory, 'another-directory');
+  const binding = join(root, 'driver');
+  const manifest = join(root, 'manifest.json');
+  const file = join(other, 'emoteplayer.js');
+  const headers = { Origin: tavernOrigin };
+  await Promise.all([mkdir(root), mkdir(other)]);
+  await Promise.all([writeFile(file, 'do not serve'), writeFile(manifest, '{"models":[]}')]);
+  await symlink(other, binding, 'junction');
+  const server = createMediaBridge({ upstream: 'http://localhost:' + upstream.address().port, emoteRoot: root });
+  await start(server);
+  try {
+    assert.equal((await httpRequest('/assets/emote/manifest.json', { server, headers })).status, 200);
+    assert.equal((await httpRequest('/assets/emote/driver/emoteplayer.js', { server, headers })).status, 404);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await Promise.all([file, manifest, binding].map(path => unlink(path)));
+    await Promise.all([rmdir(root), rmdir(other)]);
   }
 });
 

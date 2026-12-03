@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { createEmoteMedia } from './emote-media.mjs';
 import { createFloorMedia } from './floor-media.mjs';
 import { createPortraitDetail, hasPortraitDetail, isMotionDetail } from './portrait-detail.mjs';
 
@@ -174,9 +175,10 @@ async function serveLauncherArt(file, method, outgoing) {
 }
 
 export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART,
-  floorMediaRoot, portraitDetailRoot } = {}) {
+  floorMediaRoot, portraitDetailRoot, emoteRoot } = {}) {
   const source = loopbackUpstream(upstream);
   const allowed = allowedOrigins(origins);
+  const emote = createEmoteMedia(emoteRoot);
   const floorMedia = createFloorMedia(floorMediaRoot);
   const portraitDetail = createPortraitDetail(portraitDetailRoot);
   const fail = outgoing => {
@@ -213,6 +215,7 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
 
     const route = portraitDetail.servesPage(pathname) ? { kind: 'portrait-page' }
       : floorMedia.handles(pathname) ? { kind: 'floor' }
+      : emote.handles(pathname) ? { kind: 'emote' }
       : isPortrait || catalogRoutes.has(pathname) ? { path: pathname, kind: 'catalog' } : mediaRoute(pathname);
     if (!route) {
       outgoing.writeHead(404).end();
@@ -233,6 +236,10 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
     }
     if (route.kind === 'floor') {
       floorMedia.serve(pathname, incoming, outgoing).catch(() => fail(outgoing));
+      return;
+    }
+    if (route.kind === 'emote') {
+      emote.serve(pathname, incoming, outgoing).catch(() => fail(outgoing));
       return;
     }
     if (route.kind === 'portrait-page') {

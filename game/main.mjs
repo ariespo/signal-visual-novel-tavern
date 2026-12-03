@@ -4,6 +4,7 @@ import { installInteractionAudio, setSourceInput } from './source-interaction.mj
 import { installSourceGamepad } from './source-gamepad.mjs';
 import { createStageCatalog } from './stage-model.mjs';
 import { createStage } from './stage.mjs';
+import { createEmoteRuntime } from './emote-runtime.mjs';
 import { buildAssetLibrary } from './asset-library.mjs';
 import { initializeNativeConfigPages } from './native-config-pages.mjs';
 import { addHistoryReplay, mountStoryPages } from './native-story-pages.mjs';
@@ -128,7 +129,7 @@ async function jsonOr(url, fallback) {
   }
 }
 
-const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply, portraitDetailSupply] = await Promise.all([
+const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply, portraitDetailSupply, emoteManifest] = await Promise.all([
   jsonOr('/assets.json', []), jsonOr('/floor-media.json', []),
   jsonOr('/assets/imported/characters/index.json', {}),
   jsonOr('/assets/imported/effects/index.json', {}),
@@ -136,6 +137,7 @@ const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerforman
   jsonOr('/portrait-performances.json', {}),
   jsonOr('/portrait-performance', {}),
   jsonOr('/portrait-performance?detail=close', {}),
+  fullscreenTavern ? jsonOr('/assets/emote/manifest.json', null) : null,
 ]);
 const mediaFiles = new Set([
   ...(Array.isArray(upstreamMedia) ? upstreamMedia : []),
@@ -158,7 +160,8 @@ const catalog = createStageCatalog({
     return response.json();
   } : undefined,
 });
-const presentation = createStage(stage, catalog);
+const emote = createEmoteRuntime(emoteManifest, assetUrl('/assets/emote/'));
+const presentation = createStage(stage, catalog, { emote });
 const background = createBackgroundTransition($('background'));
 
 const isFloorSave = (snapshot) => snapshot?.trail?.[0] === 'floor-1';
@@ -346,7 +349,8 @@ function setImage(element, source) {
 }
 
 function syncBlinkVisibility() {
-  presentation.setBlinkVisible(gameVisible && !document.hidden && !storyScreen.hidden && !linePending && !currentDialog());
+  const onScreen = gameVisible && !document.hidden && !storyScreen.hidden;
+  presentation.setBlinkVisible(onScreen && !linePending && !currentDialog(), { onScreen });
 }
 
 function syncStage() {
@@ -361,7 +365,10 @@ function syncStage() {
     textSpeech: stageTextSpeech,
   });
 }
-document.addEventListener('visibilitychange', syncBlinkVisibility);
+document.addEventListener('visibilitychange', () => {
+  if (storyScreen.hidden) syncBlinkVisibility();
+  else syncStage();
+});
 reducedMotion.addEventListener('change', () => {
   if (!storyScreen.hidden) {
     background.show(sceneImage(activeStory[progress.id].scene), { animate: !settings.reduceMotion && !reducedMotion.matches });

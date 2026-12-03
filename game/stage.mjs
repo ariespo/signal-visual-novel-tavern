@@ -44,12 +44,13 @@ function play(node) {
   if (node.tagName === 'VIDEO') node.play().catch(() => {});
 }
 
-export function createStage(root, catalog) {
+export function createStage(root, catalog, { emote } = {}) {
   const sprites = new Map();
   const effects = root.querySelector('.stage-effects');
   let effectKey = '';
   let enabled = true;
   let blinkVisible = true;
+  let onScreen = true;
   let voice = null;
   let textSpeech = null;
   let textActive = false;
@@ -71,7 +72,9 @@ export function createStage(root, catalog) {
   }
 
   function canBlink(sprite) {
-    if (!blinkVisible || !sprite.blink?.clock || sprite.layer.classList.contains('has-motion')) return false;
+    if (!blinkVisible || !sprite.blink?.clock) return false;
+    if (sprite.live?.player) return sprite.live.player.hasBlink;
+    if (sprite.layer.classList.contains('has-motion')) return false;
     if (sprite.playback?.index != null) return sprite.performanceAction.hasBlink;
     return Boolean(readyStill(sprite)?.entry.hasBlink ||
       loadedFaces.has(sprite.face?.get('closed-0')));
@@ -212,7 +215,7 @@ export function createStage(root, catalog) {
       prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail, true);
     }
     for (const actor of actors) {
-      if (motion && actor.performanceActionId) {
+      if (motion && actor.performanceActionId && !livePortraitAvailable(actor)) {
         prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail, true);
       }
     }
@@ -351,6 +354,30 @@ export function createStage(root, catalog) {
       const eyes = blink?.clock?.(now, enabled && canBlink(sprite)) ?? 'open';
       const mouth = id === voice?.actor ? voiceMouth : id === textSpeech?.actor ? textMouth : 0;
       const legacyMouth = id === voice?.actor ? mouth : [0, 2, 5][mouth];
+      const live = sprite.live;
+      if (live?.player) {
+        try {
+          const visible = enabled && blinkVisible;
+          if (live.appliedActor !== live.actor || live.mouth !== legacyMouth || live.eyes !== eyes ||
+              live.visible !== visible || live.onScreen !== onScreen) {
+            live.player.update(live.actor, { mouth: legacyMouth, eyes, visible, onScreen });
+            live.appliedActor = live.actor;
+            live.mouth = legacyMouth;
+            live.eyes = eyes;
+            live.visible = visible;
+            live.onScreen = onScreen;
+          }
+          if (enabled) {
+            if (!layer.classList.contains('has-live-portrait')) layer.classList.add('has-live-portrait');
+            if (layer.dataset.eyes !== eyes) layer.dataset.eyes = eyes;
+            if (layer.dataset.mouth !== String(mouth)) layer.dataset.mouth = String(mouth);
+            continue;
+          }
+          layer.classList.remove('has-live-portrait');
+        } catch {
+          fallBackFromLive(sprite, live);
+        }
+      }
       const selected = face && (!sprite.detailedStill || eyes !== 'open' || legacyMouth !== 0)
         ? faceFrameSource(face, eyes, legacyMouth) : null;
       const file = loadedFaces.has(selected) ? selected : base;
@@ -378,7 +405,7 @@ export function createStage(root, catalog) {
     const speaking = voice?.actor ?? (textActive ? textSpeech.actor : null);
     if (!enabled || ![...sprites].some(([id, sprite]) =>
       canBlink(sprite) ||
-      (id === speaking && (sprite.face || sprite.performanceStill || sprite.performanceAction)) ||
+      (id === speaking && (sprite.live?.player || sprite.face || sprite.performanceStill || sprite.performanceAction)) ||
       (!sprite.performanceStopped && sprite.performanceAction))) {
       if (animationFrame) cancelAnimationFrame(animationFrame);
       animationFrame = 0;
@@ -392,6 +419,80 @@ export function createStage(root, catalog) {
     if (sprite.motion) removeClip(sprite.motion);
     sprite.motion = null;
     sprite.layer.classList.remove('has-motion');
+  }
+
+  function closeLivePortrait(sprite) {
+    const live = sprite.live;
+    if (!live) return;
+    sprite.live = null;
+    live.controller.abort();
+    sprite.layer.classList.remove('has-live-portrait');
+    live.canvas.remove();
+    disposeLivePlayer(live.player);
+  }
+
+  function disposeLivePlayer(player) {
+    try {
+      player?.dispose();
+    } catch {
+      // The fallback remains usable even if the renderer has already lost its context.
+    }
+  }
+
+  function fallBackFromLive(sprite, live) {
+    if (sprite.live !== live) return;
+    sprite.liveFailed = true;
+    closeLivePortrait(sprite);
+    queueMicrotask(() => {
+      if (latestRender && sprites.get(live.actor.id) === sprite) render(...latestRender);
+    });
+  }
+
+  function livePortraitAvailable(actor) {
+    if (!emote) return false;
+    const current = sprites.get(actor.id);
+    if (current?.liveFailed && current.character === actor.character && current.variant === actor.variant) return false;
+    return emote.canRender(actor);
+  }
+
+  function useLivePortrait(sprite, actor, performanceKey) {
+    if (!enabled || !livePortraitAvailable(actor)) {
+      closeLivePortrait(sprite);
+      return false;
+    }
+
+    const liveActor = { ...actor, performanceKey };
+    if (sprite.live) {
+      sprite.live.actor = liveActor;
+      return true;
+    }
+    if (!onScreen) return false;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'stage-actor-live';
+    canvas.setAttribute('aria-hidden', 'true');
+    sprite.layer.append(canvas);
+    const controller = new AbortController();
+    const live = { canvas, controller, actor: liveActor, player: null };
+    sprite.live = live;
+    const onContextLost = () => fallBackFromLive(sprite, live);
+    canvas.addEventListener('webglcontextlost', onContextLost, { signal: controller.signal });
+    canvas.addEventListener('contextlost', onContextLost, { signal: controller.signal });
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return emote.create(canvas, live.actor, { signal: controller.signal });
+    }).then(player => {
+      if (sprite.live !== live) {
+        disposeLivePlayer(player);
+        return;
+      }
+      if (!player) {
+        fallBackFromLive(sprite, live);
+        return;
+      }
+      live.player = player;
+      queueFaces();
+    }).catch(() => fallBackFromLive(sprite, live));
+    return true;
   }
 
   function render(directions, options = {}) {
@@ -412,6 +513,7 @@ export function createStage(root, catalog) {
     for (const [id, sprite] of sprites) {
       if (present.has(id)) continue;
       stopAction(sprite);
+      closeLivePortrait(sprite);
       sprite.layer.remove();
       sprites.delete(id);
     }
@@ -420,9 +522,6 @@ export function createStage(root, catalog) {
       prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail);
     }
     for (const actor of frame.actors) {
-      if (enabled && actor.performanceActionId) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail);
-      }
       let sprite = sprites.get(actor.id);
       if (!sprite) {
         const layer = document.createElement('div');
@@ -448,6 +547,8 @@ export function createStage(root, catalog) {
       sprite.detailedStill = actor.detailedStill;
       if (sprite.character !== actor.character || sprite.variant !== actor.variant) {
         stopAction(sprite);
+        closeLivePortrait(sprite);
+        sprite.liveFailed = false;
         sprite.character = actor.character;
         sprite.variant = actor.variant;
         sprite.stillFallback = null;
@@ -499,6 +600,20 @@ export function createStage(root, catalog) {
         sprite.stillAtlas = portraitAtlas(actor.performanceStill, true);
       }
 
+      if (useLivePortrait(sprite, actor, performanceKey)) {
+        sprite.expression = actor.expression;
+        sprite.performanceActionId = actor.performanceActionId ?? sprite.performanceActionId;
+        sprite.performanceAction = null;
+        clearPerformance(sprite);
+        if (sprite.motion) {
+          stopAction(sprite);
+          sprite.key = '';
+        }
+        continue;
+      }
+      if (enabled && actor.performanceActionId) {
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail);
+      }
       let performanceAction = actor.performanceAction;
       if (performanceKey != null) {
         sprite.performanceActionId = actor.performanceActionId;
@@ -595,11 +710,18 @@ export function createStage(root, catalog) {
     }
   }
 
-  function setBlinkVisible(visible) {
-    if (blinkVisible === visible) return;
+  function setBlinkVisible(visible, { onScreen: shown = onScreen } = {}) {
+    if (blinkVisible === visible && onScreen === shown) return;
     blinkVisible = visible;
+    onScreen = shown;
     refreshFaces(performance.now());
     scheduleFaces();
+  }
+
+  if (emote) {
+    root.ownerDocument.defaultView?.addEventListener('pagehide', event => {
+      if (!event.persisted) for (const sprite of sprites.values()) closeLivePortrait(sprite);
+    });
   }
 
   return { render, prepare, setBlinkVisible };

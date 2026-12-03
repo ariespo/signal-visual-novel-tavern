@@ -68,4 +68,27 @@ Windows 上用 x64 C# 编译器构建 [`tools/RenderPortraitDetail.cs`](tools/Re
 
 运行 `node tools/verify-portrait-coverage.mjs` 检查本机模型、表情、动作和三档景别。给命令传入媒体桥地址和世界书 JSON 路径，可以同时核对 AI 能调用的角色。
 
+## E-mote 实时立绘
+
+全宽舞台可以从本机媒体桥载入 E-mote WebGL。把 SDK 导出的 `emotedriver.js`、`emoteplayer.js` 和它们用到的文件放在 `.local/emote/driver/`。用 E-mote 编辑器按 `WEBGL` 格式导出角色模型，把 `.emtbytes` 放在 `.local/emote/models/`。这两个目录都由本机读取。完成后启动新版媒体桥，刷新酒馆。 [M2 的 WebGL 导出步骤](https://emote.mtwo.co.jp/2018/04/01/ティラノスクリプトでのsdk差し替え/)
+
+在 `.local/emote/manifest.json` 里登记每套服装。例如下面的时间轴与变量名需要换成实际模型中的名称。
+
+```json
+{
+  "models": [{
+    "character": "kurisu",
+    "variant": "c-lab-coat",
+    "file": "kurisu-lab-coat.emtbytes",
+    "idle": "Idle",
+    "expressions": { "smile": "Smile" },
+    "actions": { "nod": "Nod" },
+    "mouth": { "name": "Mouth", "values": [0, 20, 40, 60, 80, 100] },
+    "blink": { "names": ["EyeL", "EyeR"], "open": 100, "closed": 0 }
+  }]
+}
+```
+
+`character`、`variant` 及映射的键填项目角色目录里的 ID。`idle` 填主时间轴，表情和动作填可叠加的差分时间轴。`mouth` 和 `blink` 是可选的变量映射，省略时由模型自身处理。可以为每套服装增加 `scale`、`x`、`y`，在 1536 × 1536 画布中校准立绘的尺寸和中心偏移，使它与现有镜头构图对齐。缺少映射、读取失败、WebGL 上下文丢失或启用减少动效时，舞台会用现有立绘资源显示。
+
 运行 `node --test` 检查楼层桥接与媒体接口。直接通过静态 HTTP 服务打开 [index.html](index.html) 可运行独立文字试玩。
