@@ -60,6 +60,7 @@ const sceneSources = [
 
 const bundledSceneSources = [
   ['漫展馆内', 'convention-hall', ['同人展馆内', '漫展摊位区', '漫展室内', '同人展室内']],
+  ['泳池', 'swimming-pool', ['室内泳池', '游泳馆', '室内游泳池']],
 ];
 
 const periods = { a: '白天', e: '夕阳', n: '夜晚' };

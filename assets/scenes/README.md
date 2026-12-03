@@ -15,3 +15,11 @@ One full-bleed original visual novel gameplay background, a single wide landscap
 ```text
 An indoor Japanese independent comics convention in a large practical exhibition hall on a summer morning. Put rows of folding tables with neat stacks of thin self-published books, small paper bags, tubs, pennants with abstract imagery and anonymous price cards far to the sides of a wide clear aisle; repeating steel roof trusses, rectangular fluorescent strips, pale gray service doors, portable gray partitions, scuffed neutral flooring. Mild angle down the hall to an off-center vanishing point. A handful of indistinct tiny visitors near the rear booths can give the sense of an event, but no characters in the foreground or middle ground. Cool industrial gray-green and soft spill from the far entrance, quiet yellow-beige tabletop props. The scene is recognizably a booths area, not a hotel lobby or a concert arena.
 ```
+
+## 泳池
+
+[swimming-pool.webp](swimming-pool.webp)
+
+```text
+A Japanese neighborhood indoor swimming pool, empty between afternoon sessions. Eye-level view standing on the wide poolside deck at a slight diagonal, matte cream and pale blue square non-slip tiles, a realistic long rectangular pool with restrained gray-turquoise water, subdued colored lane ropes, a stainless ladder, starting blocks deep in the distance, tall frosted side windows and a repeating dark ceiling with diffuse daylight. Keep a walkable stretch of dry deck across the bottom and center for dialogue, with the pool offset on one side. The overall grade is muted and cool, with quiet local water caustics and small stains at tile edges, never a luxury spa or waterpark. No people and no swimsuit imagery.
+```
