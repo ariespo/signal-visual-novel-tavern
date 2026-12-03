@@ -74,6 +74,8 @@ Windows 上用 x64 C# 编译器构建 [`tools/RenderPortraitDetail.cs`](tools/Re
 
 点击「保存配置」后，编辑器会写入本机的 `.local/portrait-framing.json`。刷新酒馆即可应用。可以在每张卡片上恢复该角色在当前景别的默认构图，然后保存。
 
+如果旧版媒体桥仍占用 `47842`，可以设置 `$env:VN_MEDIA_PORT = '47843'` 启动新版，再打开 [并行端口的编辑器](http://127.0.0.1:47843/tools/portrait-editor/)。使用默认媒体地址的舞台会检测这个新版端口。
+
 ## E-mote 实时立绘
 
 全宽舞台可以从本机媒体桥载入 E-mote WebGL。把 SDK 导出的 `emotedriver.js`、`emoteplayer.js` 和它们用到的文件放在 `.local/emote/driver/`。用 E-mote 编辑器按 `WEBGL` 格式导出角色模型，把 `.emtbytes` 放在 `.local/emote/models/`。这两个目录都由本机读取。完成后启动新版媒体桥，刷新酒馆。 [M2 的 WebGL 导出步骤](https://emote.mtwo.co.jp/2018/04/01/ティラノスクリプトでのsdk差し替え/)

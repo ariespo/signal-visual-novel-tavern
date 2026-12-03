@@ -2,6 +2,7 @@ import { findPlayableTavernFloor, readLatestTavernStatData } from '../game/taver
 import { createRouteWorldbookSync } from '../game/tavern-route-worldbook.mjs';
 import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
+import { defaultTavernMediaBase, resolveTavernMediaBase } from './media-base.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
 const LAUNCHER_ID = 'signal-vn-launcher';
@@ -11,7 +12,7 @@ const REVEAL_LAUNCHER_ID = 'signal-vn-reveal-launcher';
 const CHAT_MASK = 'data-signal-vn-muted';
 const COMPOSER_MASK = 'data-signal-vn-composer-hidden';
 const disposeKey = Symbol.for('signal-vn.fullscreen.dispose');
-const mediaBase = 'http://127.0.0.1:47842/';
+const mediaBase = await resolveTavernMediaBase(defaultTavernMediaBase);
 const gameTitle = '命运石之门：非决定论的恋爱函数';
 const launcherTitle = '开启非决定论的恋爱函数世界线';
 const entry = new URL('../tavern-entry.mjs', import.meta.url).href;

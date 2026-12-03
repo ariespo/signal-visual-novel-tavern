@@ -1,5 +1,6 @@
 import { assetUrl, hasMediaBase, setMediaBase } from './game/asset-url.mjs';
 import { styleMedia, styleSheets } from './game/style-resources.mjs';
+import { resolveTavernMediaBase } from './tavern/media-base.mjs';
 
 const mount = document.querySelector('[data-signal-vn]');
 
@@ -59,7 +60,8 @@ async function waitForTitleArt(title) {
 }
 
 async function launch() {
-  setMediaBase(mount.dataset.vnMediaBase);
+  const { vnMode, vnMediaBase } = mount.dataset;
+  setMediaBase(vnMode === 'fullscreen' ? vnMediaBase : await resolveTavernMediaBase(vnMediaBase));
   const css = styleSheets.map(file => new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
