@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>立绘构图编辑器</title>
+  <link rel="stylesheet" href="/stage.css">
+  <link rel="stylesheet" href="./editor.css">
+</head>
+<body>
+  <main>
+    <header class="workspace-header">
+      <h1>立绘构图编辑器</h1>
+      <p>同一景别下对照各角色。比例和上移量以游戏默认构图为基准。</p>
+    </header>
+    <div class="toolbar">
+      <div id="distances" class="distances" role="group" aria-label="景别"></div>
+      <div class="save-panel">
+        <span id="status" role="status">正在读取立绘和配置…</span>
+        <button id="save" class="save" type="button" disabled>保存配置</button>
+      </div>
+    </div>
+    <section id="comparison" aria-label="立绘对照"></section>
+  </main>
+  <script type="module" src="./editor.mjs"></script>
+</body>
+</html>

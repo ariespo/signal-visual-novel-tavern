@@ -75,19 +75,19 @@ const distanceFraming = new Map([
   ['suzuha', { 中: { default: { scale: .92 } } }],
 ]);
 
-export function floorOptions(catalog) {
+export function floorOptions(catalog, portraitFraming) {
   const roles = new Map();
   for (const [id, names, variants, framing] of roleDefinitions) {
     const [outfit] = Object.keys(variants);
     const [pose] = Object.keys(variants[outfit]);
-    const role = { id, variants, defaults: { outfit, pose, ...framing }, distanceFraming: distanceFraming.get(id) };
+    const role = { id, label: names[0], variants, defaults: { outfit, pose, ...framing }, distanceFraming: distanceFraming.get(id) };
     const nativeLabel = catalog.characters.get(id)?.label;
     for (const name of [id, ...names, nativeLabel]) {
       if (name) roles.set(name, role);
     }
   }
   return {
-    scenes: floorScenes, music: floorMusic, roles,
+    scenes: floorScenes, music: floorMusic, roles, portraitFraming,
     resolvePortraitOverride: (...args) => resolvePortraitOverride(catalog, ...args),
     resolveExpression: (character, model, input) => resolvePortraitCue(catalog, character, model, input, true),
     resolveAction: (character, model, input) => resolvePortraitCue(catalog, character, model, input, false),

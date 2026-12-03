@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, realpath, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -20,7 +20,7 @@ async function start(server) {
   await once(server, 'listening');
 }
 
-function httpRequest(path, { method = 'GET', headers = {}, server = bridge } = {}) {
+function httpRequest(path, { method = 'GET', headers = {}, server = bridge, body } = {}) {
   return new Promise((resolve, reject) => {
     const outgoing = request({
       hostname: '127.0.0.1', port: server.address().port, path, method, headers,
@@ -34,7 +34,7 @@ function httpRequest(path, { method = 'GET', headers = {}, server = bridge } = {
       });
     });
     outgoing.on('error', reject);
-    outgoing.end();
+    outgoing.end(body);
   });
 }
 
@@ -118,6 +118,81 @@ test('a missing launcher PNG responds with 404 without forwarding upstream', asy
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('saves portrait framing on the editor origin and reads it back on a Tavern origin', async () => {
+  const file = join(fixtureDirectory, 'portrait-framing.json');
+  const server = createMediaBridge({ portraitFramingFile: file });
+  await start(server);
+  try {
+    const path = '/portrait-framing.json';
+    const read = { headers: { Origin: tavernOrigin }, server };
+    const config = { version: 1, roles: { kurisu: { 近: { scale: 1.1, y: -2 } } } };
+    const body = JSON.stringify(config);
+    const local = 'http://127.0.0.1:' + server.address().port;
+    const headers = { Origin: local, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) };
+
+    const missing = await httpRequest(path, read);
+    assert.equal(missing.status, 200);
+    assert.equal(missing.headers['access-control-allow-origin'], tavernOrigin);
+    assert.deepEqual(JSON.parse(missing.body), { version: 1, roles: {} });
+    const forbidden = await httpRequest(path, { method: 'PUT', headers: { ...headers, Origin: tavernOrigin }, body, server });
+    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.headers['access-control-allow-origin'], undefined);
+
+    const write = { method: 'PUT', headers, body, server };
+    const saved = await httpRequest(path, write);
+    assert.equal(saved.status, 200);
+    assert.deepEqual(JSON.parse(saved.body), config);
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), config);
+    const loaded = await httpRequest(path, read);
+    assert.deepEqual(JSON.parse(loaded.body), config);
+    assert.equal((await httpRequest(path, { ...read, method: 'HEAD' })).body, '');
+
+    const failed = await httpRequest(path, {
+      ...write, headers: { ...headers, 'Content-Length': 2 }, body: '{}',
+    });
+    assert.equal(failed.status, 400);
+    assert.deepEqual(JSON.parse((await httpRequest(path, read)).body), config);
+    assert.equal((await httpRequest(path, {
+      ...write, headers: { ...headers, 'Content-Length': 32_768 }, body: ' '.repeat(32_768),
+    })).status, 413);
+    assert.equal((await httpRequest(path, {
+      ...write, headers: { Origin: local, 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' },
+      body: ' '.repeat(32_768),
+    })).status, 413);
+    assert.equal((await httpRequest(path, {
+      ...write, headers: { ...headers, 'Content-Type': 'text/plain' },
+    })).status, 415);
+
+    const updated = { version: 1, roles: { mayuri: { 远: { scale: .9, y: 2 } } } };
+    const updateBody = JSON.stringify(updated);
+    const changes = await Promise.all([
+      httpRequest(path, write),
+      httpRequest(path, { ...write, headers: { ...headers, 'Content-Length': Buffer.byteLength(updateBody) }, body: updateBody }),
+    ]);
+    assert.deepEqual(changes.map(result => JSON.parse(result.body)), [config, updated]);
+    assert.ok([body, updateBody].includes((await httpRequest(path, read)).body));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+});
+
+test('serves only the public game modules needed by the portrait editor', async () => {
+  const page = await httpRequest('/tools/portrait-editor/');
+  assert.equal(page.status, 200);
+  assert.match(page.headers['content-type'], /^text\/html/);
+  assert.equal(page.headers['x-frame-options'], 'DENY');
+  assert.match(page.body, /editor\.mjs/);
+  const editorModule = await httpRequest('/game/portrait-framing.mjs');
+  assert.equal(editorModule.status, 200);
+  assert.match(editorModule.headers['content-type'], /^text\/javascript/);
+  assert.match(editorModule.body, /validatePortraitFraming/);
+  assert.equal((await httpRequest('/stage.css')).status, 200);
+  assert.equal((await httpRequest('/game/main.mjs')).status, 404);
+  assert.equal((await httpRequest('/.local/portrait-framing.json')).status, 404);
+  assert.equal((await httpRequest('/tools/portrait-framing-editor.mjs')).status, 404);
 });
 
 test('serves local E-mote files only with a manifest for the approved Tavern origin', async () => {

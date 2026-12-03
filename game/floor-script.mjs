@@ -27,7 +27,7 @@ function positionFrom(value) {
   if (match && Number(match[1]) <= 100) return Number(match[1]);
 }
 
-function updatePortrait(role, previous, params, { resolveExpression, resolvePortraitOverride }, warn) {
+function updatePortrait(role, previous, params, { resolveExpression, resolvePortraitOverride, portraitFraming }, warn) {
   const state = { distance: '中', ...role.defaults, ...previous };
   if (params.has('服装')) {
     const outfit = params.get('服装');
@@ -73,15 +73,19 @@ function updatePortrait(role, previous, params, { resolveExpression, resolvePort
   const framing = distances.get(state.distance);
   const roleFraming = role.distanceFraming?.[state.distance];
   const adjustment = roleFraming?.[variant] ?? roleFraming?.default;
+  const custom = portraitFraming?.roles?.[role.id]?.[state.distance];
+  const customScale = custom?.scale ?? 1;
   const offsetY = framing.y + (adjustment?.y ?? 0);
   const actor = {
     id: role.id, character: role.id, variant, x: state.x ?? 50,
-    scale: (state.scale ?? 1) * framing.scale * (adjustment?.scale ?? 1),
+    scale: (state.scale ?? 1) * framing.scale * (adjustment?.scale ?? 1) * (framing.halfBody ? 1 : customScale),
   };
   if (state.y !== undefined || offsetY) actor.y = (state.y ?? 100) + offsetY;
+  if (custom?.y) actor.framingY = custom.y;
   if (state.z !== undefined || framing.z) actor.z = (state.z ?? 0) + framing.z;
   if (framing.halfBody) {
     actor.halfBody = true;
+    if (customScale !== 1) actor.closeScale = customScale;
     if (state.fixedPosition) actor.fixedPosition = true;
   }
   if (framing.highDetail) actor.highDetail = true;

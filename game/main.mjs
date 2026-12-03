@@ -5,6 +5,8 @@ import { installSourceGamepad } from './source-gamepad.mjs';
 import { createStageCatalog } from './stage-model.mjs';
 import { createStage } from './stage.mjs';
 import { createEmoteRuntime } from './emote-runtime.mjs';
+import { validatePortraitFraming } from './portrait-framing.mjs';
+import { portraitMediaOptions } from './portrait-media.mjs';
 import { buildAssetLibrary } from './asset-library.mjs';
 import { initializeNativeConfigPages } from './native-config-pages.mjs';
 import { addHistoryReplay, mountStoryPages } from './native-story-pages.mjs';
@@ -130,7 +132,8 @@ async function jsonOr(url, fallback) {
   }
 }
 
-const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances, portraitSupply, portraitDetailSupply, emoteManifest] = await Promise.all([
+const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerformances,
+  portraitSupply, portraitDetailSupply, emoteManifest, storedFraming] = await Promise.all([
   jsonOr('/assets.json', []), jsonOr('/floor-media.json', []),
   jsonOr('/assets/imported/characters/index.json', {}),
   jsonOr('/assets/imported/effects/index.json', {}),
@@ -139,6 +142,7 @@ const [upstreamMedia, floorMedia, portraits, effects, bundled, portraitPerforman
   jsonOr('/portrait-performance', {}),
   jsonOr('/portrait-performance?detail=close', {}),
   fullscreenTavern ? jsonOr('/assets/emote/manifest.json', null) : null,
+  jsonOr('/portrait-framing.json', null),
 ]);
 const mediaFiles = new Set([
   ...(Array.isArray(upstreamMedia) ? upstreamMedia : []),
@@ -148,19 +152,17 @@ const catalog = createStageCatalog({
   local: [...mediaFiles], characters: portraits.characters, effects: effects.effects,
   bundledEffects: bundled.effects,
   performances: portraitPerformances.entries,
-  detailAvailable: portraitDetailSupply.available === true,
-  tightDetailAvailable: portraitDetailSupply.tight === true,
-  motionDetailAvailable: portraitDetailSupply.motion === true,
-  loadPerformance: portraitSupply.available || portraitDetailSupply.available ? async (character, variant, expression, action, detail) => {
-    if (!(detail ? portraitDetailSupply.available : portraitSupply.available)) return null;
-    const query = new URLSearchParams({ character, variant, expression, action });
-    if (detail) query.set('detail', detail);
-    const response = await fetch(assetUrl('/portrait-performance?' + query), { signal: AbortSignal.timeout(120_000) });
-    if (response.status === 400) return null;
-    if (!response.ok) throw new Error('Portrait performance unavailable');
-    return response.json();
-  } : undefined,
+  ...portraitMediaOptions(portraitSupply, portraitDetailSupply),
 });
+let portraitFraming;
+if (storedFraming) {
+  try {
+    portraitFraming = validatePortraitFraming(storedFraming);
+  } catch (error) {
+    console.warn(error.message);
+  }
+}
+const floorPlaybackOptions = floorOptions(catalog, portraitFraming);
 const emote = createEmoteRuntime(emoteManifest, assetUrl('/assets/emote/'));
 const presentation = createStage(stage, catalog, { emote });
 const background = createBackgroundTransition($('background'));
@@ -169,7 +171,7 @@ const isFloorSave = (snapshot) => snapshot?.trail?.[0] === 'floor-1';
 const storyFor = (snapshot) => snapshot ? (isFloorSave(snapshot) ? floorStory : story) : floorStory ?? story;
 function installFloorStory(text, previousNode) {
   if (!text) return false;
-  const { graph, warnings } = compileFloorScript(text, floorOptions(catalog), previousNode);
+  const { graph, warnings } = compileFloorScript(text, floorPlaybackOptions, previousNode);
   if (warnings.length) console.warn('楼层播放提示', warnings);
   if (!graph['floor-1']) return false;
   floorStory = graph;
@@ -1234,7 +1236,7 @@ if (inTavern) {
           return;
         }
         const row = getChatMessages(currentFloor.messageId)?.[0];
-        if (row && compileFloorScript(currentFloor.text, floorOptions(catalog)).graph['floor-1']) {
+        if (row && compileFloorScript(currentFloor.text, floorPlaybackOptions).graph['floor-1']) {
           void inlineRouteWorldbook.sync({ messageId: currentFloor.messageId, text: currentFloor.text, message: row.message });
         }
       } catch {

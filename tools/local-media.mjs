@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { createEmoteMedia } from './emote-media.mjs';
 import { createFloorMedia } from './floor-media.mjs';
 import { createPortraitDetail, hasPortraitDetail, isMotionDetail } from './portrait-detail.mjs';
+import { createPortraitFramingEditor } from './portrait-framing-editor.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 47842;
@@ -175,12 +176,13 @@ async function serveLauncherArt(file, method, outgoing) {
 }
 
 export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, launcherArt = LAUNCHER_ART,
-  floorMediaRoot, portraitDetailRoot, emoteRoot } = {}) {
+  floorMediaRoot, portraitDetailRoot, emoteRoot, portraitFramingFile } = {}) {
   const source = loopbackUpstream(upstream);
   const allowed = allowedOrigins(origins);
   const emote = createEmoteMedia(emoteRoot);
   const floorMedia = createFloorMedia(floorMediaRoot);
   const portraitDetail = createPortraitDetail(portraitDetailRoot);
+  const framingEditor = createPortraitFramingEditor(portraitFramingFile);
   const fail = outgoing => {
     if (outgoing.headersSent) outgoing.destroy();
     else outgoing.writeHead(500).end();
@@ -195,7 +197,15 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
     const pathname = separator < 0 ? url : url.slice(0, separator);
     const rawQuery = separator < 0 ? '' : url.slice(separator + 1);
     const isPortrait = pathname === '/portrait-performance';
-    if (!hostHeader.test(headers.host ?? '') || !isOriginAllowed(headers, allowed, isPortrait)) {
+    if (!hostHeader.test(headers.host ?? '')) {
+      outgoing.writeHead(403).end();
+      return;
+    }
+    if (framingEditor.handlesWrite(pathname, method)) {
+      framingEditor.save(rawQuery, incoming, outgoing).catch(() => fail(outgoing));
+      return;
+    }
+    if (headers.origin !== 'http://' + headers.host && !isOriginAllowed(headers, allowed, isPortrait)) {
       outgoing.writeHead(403).end();
       return;
     }
@@ -213,7 +223,8 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
       return;
     }
 
-    const route = portraitDetail.servesPage(pathname) ? { kind: 'portrait-page' }
+    const route = framingEditor.handles(pathname) ? { kind: 'portrait-editor' }
+      : portraitDetail.servesPage(pathname) ? { kind: 'portrait-page' }
       : floorMedia.handles(pathname) ? { kind: 'floor' }
       : emote.handles(pathname) ? { kind: 'emote' }
       : isPortrait || catalogRoutes.has(pathname) ? { path: pathname, kind: 'catalog' } : mediaRoute(pathname);
@@ -228,6 +239,10 @@ export function createMediaBridge({ upstream = UPSTREAM, origins = ORIGINS, laun
     }
     if (method === 'OPTIONS') {
       preflight(incoming, outgoing);
+      return;
+    }
+    if (route.kind === 'portrait-editor') {
+      framingEditor.serve(pathname, incoming, outgoing).catch(() => fail(outgoing));
       return;
     }
     if (route.kind === 'launcher') {

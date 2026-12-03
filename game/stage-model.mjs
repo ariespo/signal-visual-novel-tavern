@@ -268,7 +268,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       performanceActionId: gesture?.id,
       performanceKey: gesture && actor.actionCue != null ? `${actor.actionCue}:${gesture.id}` : undefined,
       x: inRange(actor.x, 50, -20, 120),
-      y: inRange(actor.y, 100, 0, 160),
+      y: inRange(actor.y, 100, 0, 160) + (actor.framingY ?? 0),
       scale: inRange(actor.scale, 1, .1, actor.halfBody ? 6.4 : 2.5),
       anchorOffset: 0,
       z: Math.round(inRange(actor.z, index, -49, 999)),
@@ -278,7 +278,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
       stopAction: Boolean(actor.stopAction),
     };
     resolvedActors.push({ actor, portrait, variant, stillState, gesture });
-    if (actor.halfBody) closeActors.push({ portrait, fixed: actor.fixedPosition });
+    if (actor.halfBody) closeActors.push({ portrait, fixed: actor.fixedPosition, closeScale: actor.closeScale });
     taken.add(actor.id);
   }
   frameCloseActors(closeActors);

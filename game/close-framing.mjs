@@ -30,14 +30,15 @@ function portraitEyePosition(portrait) {
   const facing = portrait.flip ? -1 : 1;
   return {
     x: portrait.x + (eyeX / portraitSize - .5) * height * portraitAspect * facing,
-    y: (portrait.y ?? 100) + stageHeight * (portrait.anchorOffset ?? 0) - (1 - eyeY / portraitSize) * height,
+    y: (portrait.y ?? 100) + (portrait.framingY ?? 0) +
+      stageHeight * (portrait.anchorOffset ?? 0) - (1 - eyeY / portraitSize) * height,
   };
 }
 
 export function occludingCloseActors(arrival, onStage) {
   if (arrival.halfBody) return [];
   const close = [...onStage].filter(actor => actor.halfBody)
-    .map(actor => ({ portrait: { ...actor }, fixed: actor.fixedPosition }));
+    .map(actor => ({ portrait: { ...actor }, fixed: actor.fixedPosition, closeScale: actor.closeScale }));
   frameCloseActors(close);
   const face = portraitEyePosition(arrival);
   return close.filter(({ portrait }) => {
@@ -71,12 +72,12 @@ export function frameCloseActors(actors) {
   const solo = actors.length === 1;
   const zoom = solo ? 2.11 : actors.length === 2 ? 1.20 : 1.07;
   const eyeLine = solo ? 33 : 39;
-  for (const { portrait, fixed } of actors) {
+  for (const { portrait, fixed, closeScale = 1 } of actors) {
     const pose = String(portrait.variant).split('-')[0];
     const eyes = portraitEyeLandmarks(portrait);
     // Kurisu's AB atlas uses a taller source profile than her C pose.
     const poseScale = portrait.character === 'kurisu' && pose === 'ab' ? 5500 / 5020 : 1;
-    portrait.scale = Math.min(6.4, portrait.scale * zoom * poseScale);
+    portrait.scale = Math.min(6.4, portrait.scale * zoom * poseScale) * closeScale;
     // The sprite box uses bottom-origin scaling. Offset its translation so its eyes
     // land on the chosen line even when the source canvas includes more headroom.
     portrait.anchorOffset = portrait.scale * 100 * (1 - eyes[1] / portraitSize) +

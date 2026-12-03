@@ -68,6 +68,12 @@ Windows 上用 x64 C# 编译器构建 [`tools/RenderPortraitDetail.cs`](tools/Re
 
 运行 `node tools/verify-portrait-coverage.mjs` 检查本机模型、表情、动作和三档景别。给命令传入媒体桥地址和世界书 JSON 路径，可以同时核对 AI 能调用的角色。
 
+## 立绘构图编辑器
+
+启动本机媒体桥后，打开 [立绘构图编辑器](http://127.0.0.1:47842/tools/portrait-editor/)。分别在远景、中景、近景对照所有角色，可以切换服装和姿势预览。比例和上移量作用于当前角色在该景别的所有服装和姿势。数值以游戏默认构图为基准，上移量为负数时表示下移。
+
+点击「保存配置」后，编辑器会写入本机的 `.local/portrait-framing.json`。刷新酒馆即可应用。可以在每张卡片上恢复该角色在当前景别的默认构图，然后保存。
+
 ## E-mote 实时立绘
 
 全宽舞台可以从本机媒体桥载入 E-mote WebGL。把 SDK 导出的 `emotedriver.js`、`emoteplayer.js` 和它们用到的文件放在 `.local/emote/driver/`。用 E-mote 编辑器按 `WEBGL` 格式导出角色模型，把 `.emtbytes` 放在 `.local/emote/models/`。这两个目录都由本机读取。完成后启动新版媒体桥，刷新酒馆。 [M2 的 WebGL 导出步骤](https://emote.mtwo.co.jp/2018/04/01/ティラノスクリプトでのsdk差し替え/)
