@@ -1,4 +1,5 @@
 import { findPlayableTavernFloor, readLatestTavernStatData } from '../game/tavern-floor.mjs';
+import { createRouteWorldbookSync } from '../game/tavern-route-worldbook.mjs';
 import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
 
@@ -326,6 +327,12 @@ function mountGame() {
   const hostArchive = createHostArchive({
     getChatId, getLastMessageId, getChatMessages, isBusy: hostInput.isBusy, runSlash: runNativeSlash,
   });
+  const routeWorldbook = createRouteWorldbookSync({
+    getChatId,
+    isBusy: isHostGenerating,
+    scheduleFallback: (fn, ms) => host.setTimeout(fn, ms),
+    cancelFallback: id => host.clearTimeout(id),
+  });
 
   const resizeObserver = new host.ResizeObserver(scheduleLayout);
   const hostObserver = new host.MutationObserver(() => {
@@ -467,6 +474,7 @@ function mountGame() {
     } else if (!hostInput.isBusy()) {
       snapshot = latestFloor();
     }
+    if (snapshot && !isHostGenerating()) void routeWorldbook.sync(snapshot);
     tellGame('signal-vn-floor-change', { reset });
   }
 
@@ -480,6 +488,7 @@ function mountGame() {
         const reply = latestFloor(afterMessageId);
         if (reply) {
           snapshot = reply;
+          void routeWorldbook.sync(snapshot);
           tellGame('signal-vn-floor-change', { reset: false });
           return true;
         }
@@ -551,6 +560,7 @@ function mountGame() {
     hostObserver.disconnect();
     resizeObserver.disconnect();
     hostInput.dispose();
+    routeWorldbook.dispose();
     tellGame('signal-vn-visibility', { visible: false });
     restoreMask?.();
     restoreComposerMask?.();

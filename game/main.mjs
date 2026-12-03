@@ -22,7 +22,8 @@ import { floorSceneAssets } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase } from './asset-url.mjs';
-import { isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
+import { findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
+import { createRouteWorldbookSync } from './tavern-route-worldbook.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
 import { createTavernArchive } from './tavern-archive.mjs';
 import { createTavernReader } from './tavern-reader.mjs';
@@ -1214,6 +1215,37 @@ if (inTavern) {
     });
     refreshFullscreen();
   } else {
+    const inlineRouteWorldbook = createRouteWorldbookSync();
+    function syncInlineRouteWorldbook() {
+      if (!currentFloor?.text || typeof getChatMessages !== 'function') return;
+      try {
+        if (typeof getLastMessageId === 'function') {
+          const last = getLastMessageId();
+          if (!Number.isSafeInteger(last) || last < 0) return;
+          for (let end = last; end >= 0; end -= 50) {
+            const start = Math.max(0, end - 49);
+            const range = start === end ? end : `${start}-${end}`;
+            const latest = findPlayableTavernFloor(getChatMessages(range, { role: 'assistant' }));
+            if (latest) {
+              if (latest.messageId === currentFloor.messageId) void inlineRouteWorldbook.sync(latest);
+              return;
+            }
+          }
+          return;
+        }
+        const row = getChatMessages(currentFloor.messageId)?.[0];
+        if (row && compileFloorScript(currentFloor.text, floorOptions(catalog)).graph['floor-1']) {
+          void inlineRouteWorldbook.sync({ messageId: currentFloor.messageId, text: currentFloor.text, message: row.message });
+        }
+      } catch {
+        // Ignore transient host chat transitions.
+      }
+    }
+    function syncInlineFloorState() {
+      currentFloor = readTavernFloor() ?? currentFloor;
+      refreshTavernStatus();
+      syncInlineRouteWorldbook();
+    }
     if (typeof eventOn === 'function') {
       const subscribe = (name, callback) => {
         if (!name) return;
@@ -1224,27 +1256,30 @@ if (inTavern) {
       for (const event of [events.MESSAGE_UPDATED, events.MESSAGE_SWIPED, events.MESSAGE_RECEIVED,
         events.MESSAGE_SENT, events.USER_MESSAGE_RENDERED, events.CHARACTER_MESSAGE_RENDERED,
         events.MESSAGE_EDITED, events.MESSAGE_DELETED, events.GENERATION_ENDED, events.CHAT_CHANGED]) {
-        subscribe(event, refreshTavernStatus);
+        subscribe(event, syncInlineFloorState);
       }
       let mvuTimer;
       function refreshAfterMvuUpdate() {
-        refreshTavernStatus();
+        syncInlineFloorState();
         clearTimeout(mvuTimer);
-        mvuTimer = setTimeout(refreshTavernStatus, 150);
+        mvuTimer = setTimeout(syncInlineFloorState, 150);
       }
       function attachMvuStatus() {
         const events = globalThis.Mvu?.events;
         subscribe(events?.VARIABLE_INITIALIZED, refreshAfterMvuUpdate);
         subscribe(events?.VARIABLE_UPDATE_ENDED, refreshAfterMvuUpdate);
-        refreshTavernStatus();
+        syncInlineFloorState();
       }
       if (globalThis.Mvu) attachMvuStatus();
       else if (typeof waitGlobalInitialized === 'function') {
         Promise.resolve(waitGlobalInitialized('Mvu')).then(attachMvuStatus, () => {});
       }
-      addEventListener('pagehide', () => clearTimeout(mvuTimer), { once: true });
+      addEventListener('pagehide', () => {
+        clearTimeout(mvuTimer);
+        inlineRouteWorldbook.dispose();
+      }, { once: true });
     }
-    refreshTavernStatus();
+    syncInlineFloorState();
     if (await loadFloorStory()) showStory();
   }
 }
