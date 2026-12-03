@@ -71,6 +71,7 @@ const middleFraming = new Map([
   ['kurisu', { default: kurisuMiddle, ab: kurisuAbMiddle, 'ab-2': kurisuAbMiddle }],
   // Some Ruka models end at the calves, so the middle shot needs a lower anchor.
   ['ruka', { default: { y: 9 } }],
+  ['suzuha', { default: { scale: .92 } }],
 ]);
 
 export function floorOptions(catalog) {

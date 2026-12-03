@@ -262,14 +262,20 @@ test('an authored middle shot requests the exact costume and expression atlas wi
     }),
   });
   const { graph } = compileFloorScript(
-    '阿万音铃羽|服装=常服|姿势=B|表情=timeline-004|远近=中|测试',
+    [
+      '阿万音铃羽|服装=常服|姿势=B|表情=timeline-004|远近=中|中景',
+      '阿万音铃羽|远近=远|远景',
+      '阿万音铃羽|远近=近|近景',
+    ].join('\n'),
     floorOptions(catalog),
   );
-  const [line] = Object.values(graph);
+  const [line, far, near] = Object.values(graph);
   const directions = { ...line, actors: line.actors.map(actor => ({ ...actor, blink: 0 })) };
   const [shot] = resolveStageFrame(directions, catalog).actors;
   assert.equal(shot.detail, 'close');
-  assert.equal(shot.scale, 1.5625);
+  assert.equal(shot.scale, 1.4375);
+  assert.equal(shot.y, 146);
+  assert.deepEqual([far.actors[0].scale, near.actors[0].scale], [1, 3.1]);
   await catalog.requestPerformance(shot.character, shot.variant, shot.expression, '', shot.detail);
   const [ready] = resolveStageFrame(directions, catalog).actors;
   assert.equal(ready.performanceStill.src, 'http://127.0.0.1:47842' + source);
