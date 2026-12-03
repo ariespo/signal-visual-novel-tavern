@@ -67,11 +67,12 @@ const kurisuMiddle = { scale: .97 / .92 };
 // AB fits a 5,500 px native profile into the same square as C's 5,020 px profile.
 // The lower anchor also compensates for the extra room above AB's head.
 const kurisuAbMiddle = { scale: kurisuMiddle.scale * (5500 / 5020), y: 6 };
-const middleFraming = new Map([
-  ['kurisu', { default: kurisuMiddle, ab: kurisuAbMiddle, 'ab-2': kurisuAbMiddle }],
+const distanceFraming = new Map([
+  ['kurisu', { 中: { default: kurisuMiddle, ab: kurisuAbMiddle, 'ab-2': kurisuAbMiddle } }],
+  ['mayuri', { 远: { default: { y: -4 } } }],
   // Some Ruka models end at the calves, so the middle shot needs a lower anchor.
-  ['ruka', { default: { y: 9 } }],
-  ['suzuha', { default: { scale: .92 } }],
+  ['ruka', { 中: { default: { y: 9 } } }],
+  ['suzuha', { 中: { default: { scale: .92 } } }],
 ]);
 
 export function floorOptions(catalog) {
@@ -79,7 +80,7 @@ export function floorOptions(catalog) {
   for (const [id, names, variants, framing] of roleDefinitions) {
     const [outfit] = Object.keys(variants);
     const [pose] = Object.keys(variants[outfit]);
-    const role = { id, variants, defaults: { outfit, pose, ...framing }, middleFraming: middleFraming.get(id) };
+    const role = { id, variants, defaults: { outfit, pose, ...framing }, distanceFraming: distanceFraming.get(id) };
     const nativeLabel = catalog.characters.get(id)?.label;
     for (const name of [id, ...names, nativeLabel]) {
       if (name) roles.set(name, role);

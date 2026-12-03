@@ -375,6 +375,26 @@ test('keeps the middle lab coat poses at a consistent height below taller co-sta
   assert.ok(Math.abs(abTop - cTop) < 2, 'the same character should not jump when changing pose');
 });
 
+test('raises Mayuri only in the far shot across outfit changes', () => {
+  const catalog = createStageCatalog({ characters: [{
+    id: 'mayuri', variants: ['b', 'ac-2'].map(id => ({ id, still: `mayuri/${id}/still.webp` })),
+  }] });
+  const { graph, warnings } = compileFloorScript([
+    '椎名真由理|服装=常服|姿势=B|远近=远|常服远景',
+    '椎名真由理|服装=女仆装|姿势=AC|女仆装远景',
+    '椎名真由理|远近=中|中景',
+    '椎名真由理|远近=近|近景',
+  ].join('\n'), floorOptions(catalog));
+  assert.deepEqual(warnings, []);
+
+  const [casual, maid] = [graph['floor-1'], graph['floor-2']]
+    .map(node => resolveStageFrame(node, catalog).actors[0]);
+  assert.deepEqual([casual.variant, maid.variant], ['b', 'ac-2']);
+  assert.deepEqual([casual.y, maid.y, casual.scale, maid.scale], [96, 96, .87, .87]);
+  assert.equal(graph['floor-3'].actors[0].y, 146);
+  assert.equal(graph['floor-4'].actors[0].y, undefined);
+});
+
 test('frames one close portrait tighter and keeps both faces clear in a paired close shot', () => {
   const catalog = createStageCatalog({
     characters: [...exampleCharacters,

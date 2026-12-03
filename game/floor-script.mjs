@@ -71,11 +71,12 @@ function updatePortrait(role, previous, params, { resolveExpression, resolvePort
   if (override) state.expression = override.expression;
   const variant = override?.variant ?? requestedVariant;
   const framing = distances.get(state.distance);
-  const middle = state.distance === '中' ? role.middleFraming?.[variant] ?? role.middleFraming?.default : null;
-  const offsetY = framing.y + (middle?.y ?? 0);
+  const roleFraming = role.distanceFraming?.[state.distance];
+  const adjustment = roleFraming?.[variant] ?? roleFraming?.default;
+  const offsetY = framing.y + (adjustment?.y ?? 0);
   const actor = {
     id: role.id, character: role.id, variant, x: state.x ?? 50,
-    scale: (state.scale ?? 1) * framing.scale * (middle?.scale ?? 1),
+    scale: (state.scale ?? 1) * framing.scale * (adjustment?.scale ?? 1),
   };
   if (state.y !== undefined || offsetY) actor.y = (state.y ?? 100) + offsetY;
   if (state.z !== undefined || framing.z) actor.z = (state.z ?? 0) + framing.z;
