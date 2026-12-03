@@ -280,7 +280,37 @@ test('an authored middle shot requests the exact costume and expression atlas wi
 // relevant vertical pixel using the stage's 93% portrait box and bottom origin.
 const middleImageY = (actor, pixel) => actor.y - 93 * actor.scale * (1 - pixel / 2304);
 
-test('keeps later arrivals readable in a crowded floor and carries their foreground through quiet beats', () => {
+test('replaces the previous portrait in an occupied slot and restores its pose when it returns', () => {
+  const catalog = createStageCatalog({ characters: [
+    ['moeka', 'a'], ['mayuri', 'ac'], ['ruka', 'ac-2'],
+  ].map(([id, variant]) => ({ id, variants: [{ id: variant, still: `${id}/${variant}/still.webp` }] })) });
+  const options = floorOptions(catalog);
+  const initial = compileFloorScript([
+    '场景|秋叶原商场招牌主街-白天',
+    '真由理|站位=24%|远近=中|我先过去。',
+    '萌郁|服装=常服|姿势=A|站位=右|远近=近|喝点水。',
+  ].join('\n'), options).graph['floor-2'];
+  const { graph, warnings } = compileFloorScript([
+    '琉华|服装=巫女服|姿势=AC|站位=62%|远近=中|我也来帮忙。',
+    '冈部伦太郎|帮大忙了。',
+    '旁白|大家来到阴凉处。',
+    '选项|一起喝茶。',
+  ].join('\n'), options, initial);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(initial.actors.map(actor => actor.id), ['mayuri', 'moeka']);
+  for (const node of Object.values(graph)) {
+    assert.deepEqual(node.actors.map(actor => actor.id), ['mayuri', 'ruka']);
+  }
+  assert.deepEqual(graph['floor-3'].replyOptions, ['一起喝茶。']);
+
+  const continuation = compileFloorScript('萌郁|……\n场景|设备室\n旁白|回到室内。', options, graph['floor-3']).graph;
+  assert.deepEqual(continuation['floor-1'].actors.map(actor => actor.id), ['mayuri', 'moeka']);
+  const [, returned] = resolveStageFrame(continuation['floor-1'], catalog).actors;
+  assert.deepEqual([returned.variant, returned.z], ['a', 20]);
+  assert.deepEqual(continuation['floor-2'].actors, []);
+});
+
+test('hides an old close-up covering a newcomer and keeps clear slots in natural depth order', () => {
   const catalog = createStageCatalog({ characters: [
     ['suzuha', 'b'], ['moeka', 'a'], ['mayuri', 'ac'], ['kurisu', 'c'], ['ruka', 'ac-2'],
   ].map(([id, variant]) => ({ id, variants: [{ id: variant, still: `${id}/${variant}/still.webp` }] })) });
@@ -291,31 +321,17 @@ test('keeps later arrivals readable in a crowded floor and carries their foregro
     '铃羽|服装=常服|姿势=B|站位=左|远近=中|开始吧。',
     '萌郁|服装=常服|姿势=A|站位=右|远近=近|喝点水。',
     '真由理|服装=常服|姿势=AC|站位=24%|远近=中|让你久等了。',
-    '红莉栖|服装=常服|姿势=C|站位=50%|远近=中|我带了冰块。',
     '琉华|服装=巫女服|姿势=AC|站位=76%|远近=中|我也来帮忙。',
-    '冈部伦太郎|帮大忙了。',
-    '旁白|大家来到阴凉处。',
-    '选项|一起喝茶。',
+    '萌郁|站位=91%|远近=近|……',
+    '红莉栖|服装=常服|姿势=C|站位=50%|远近=远|我带了冰块。',
   ].join('\n'), options, prior);
   assert.deepEqual(warnings, []);
 
-  const current = graph['floor-5'];
-  const authored = resolveStageFrame({ ...current, foregroundActor: undefined }, catalog).actors;
-  for (const id of ['floor-5', 'floor-6', 'floor-7']) {
-    const actors = resolveStageFrame(graph[id], catalog).actors;
-    assert.deepEqual(actors.map(({ id, x, y, scale }) => [id, x, y, scale]),
-      authored.map(({ id, x, y, scale }) => [id, x, y, scale]));
-    const ruka = actors.find(actor => actor.id === 'ruka');
-    assert.ok(actors.every(actor => actor === ruka || actor.z < ruka.z), 'Ruka must be in front of the existing close portrait');
-  }
-  assert.equal(graph['floor-7'].focus, undefined);
-  assert.equal(authored.find(actor => actor.id === 'moeka').z, 20);
-
-  const continuation = compileFloorScript('旁白|大家休息了一会儿。\n萌郁|……\n场景|设备室\n旁白|回到室内。',
-    options, graph['floor-7']).graph;
-  assert.equal(continuation['floor-1'].foregroundActor, 'ruka');
-  assert.equal(continuation['floor-2'].foregroundActor, 'moeka');
-  assert.equal(continuation['floor-3'].foregroundActor, undefined);
+  assert.deepEqual(graph['floor-4'].actors.map(actor => actor.id), ['suzuha', 'mayuri', 'ruka']);
+  const last = resolveStageFrame(graph['floor-6'], catalog).actors;
+  assert.deepEqual(last.map(actor => actor.id), ['suzuha', 'mayuri', 'ruka', 'moeka', 'kurisu']);
+  const layers = Object.fromEntries(last.map(actor => [actor.id, actor.z]));
+  assert.ok(layers.kurisu < layers.ruka && layers.ruka < layers.moeka);
 });
 
 test('places Ruka’s casual middle shot low enough to hide its cut-off calves', () => {

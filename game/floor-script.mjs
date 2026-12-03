@@ -1,3 +1,5 @@
+import { occludingCloseActors } from './close-framing.mjs';
+
 const distances = new Map([
   ['远', { scale: 1, y: 0, z: -20 }],
   ['中', { scale: 1.5625, y: 46, z: 0, highDetail: true }],
@@ -96,7 +98,6 @@ export function compileFloorScript(text, options, previousNode) {
   const warnings = [];
   let actorStates = portraitStates.get(previousNode) ?? new Map();
   const visible = new Map(previousNode?.actors?.map(({ action, stopAction, ...actor }) => [actor.id, actor]));
-  let foregroundActor = previousNode?.foregroundActor;
   const replyOptions = [];
   let scene = previousNode?.scene ?? '';
   let lastRenderedScene = scene;
@@ -142,10 +143,7 @@ export function compileFloorScript(text, options, previousNode) {
       continue;
     }
 
-    if (scene !== lastRenderedScene) {
-      visible.clear();
-      foregroundActor = undefined;
-    }
+    if (scene !== lastRenderedScene) visible.clear();
     lastRenderedScene = scene;
     const node = { text: dialogue.text, scene, music: track, actors: [] };
     if (!narration) {
@@ -158,9 +156,16 @@ export function compileFloorScript(text, options, previousNode) {
           role, actorStates.get(role.id), dialogue.params, options, warn,
         );
         actorStates = new Map(actorStates).set(role.id, state);
+        const previousActor = visible.get(actor.id);
+        for (const other of visible.values()) {
+          if (other.id !== actor.id && other.x === actor.x) visible.delete(other.id);
+        }
+        if (!previousActor || previousActor.x !== actor.x || previousActor.scale !== actor.scale || previousActor.y !== actor.y) {
+          const coStars = [...visible.values()].filter(other => other.id !== actor.id);
+          for (const id of occludingCloseActors(actor, coStars)) visible.delete(id);
+        }
         visible.set(role.id, actor);
         node.focus = role.id;
-        foregroundActor = role.id;
         if (action !== undefined && action !== '无') {
           actionId = action && resolveAction?.(role.id, actor.variant, resolvedAction);
           if (!actionId) warn(`该模型没有这个动作：${action}`);
@@ -176,7 +181,6 @@ export function compileFloorScript(text, options, previousNode) {
     } else if (previousNode && scene === previousNode.scene) {
       node.actors = [...visible.values()];
     }
-    if (foregroundActor && node.actors.length) node.foregroundActor = foregroundActor;
 
     const id = `floor-${++count}`;
     if (previous) previous.next = id;
@@ -188,7 +192,6 @@ export function compileFloorScript(text, options, previousNode) {
   if (replyOptions.length) {
     if (!previous) {
       previous = { text: '', scene, music: track, actors: scene === lastRenderedScene ? [...visible.values()] : [] };
-      if (foregroundActor && previous.actors.length) previous.foregroundActor = foregroundActor;
       graph['floor-1'] = previous;
       portraitStates.set(previous, actorStates);
     }

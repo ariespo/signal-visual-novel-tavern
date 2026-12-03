@@ -20,6 +20,34 @@ const stageHeight = .93;
 const portraitAspect = 9 / 16;
 const defaultEyes = [1152, 260];
 
+function portraitEyeLandmarks({ character, variant }) {
+  return portraitEyes[character]?.[String(variant).split('-')[0]] ?? defaultEyes;
+}
+
+function portraitEyePosition(portrait) {
+  const [eyeX, eyeY] = portraitEyeLandmarks(portrait);
+  const height = stageHeight * 100 * portrait.scale;
+  const facing = portrait.flip ? -1 : 1;
+  return {
+    x: portrait.x + (eyeX / portraitSize - .5) * height * portraitAspect * facing,
+    y: (portrait.y ?? 100) + stageHeight * (portrait.anchorOffset ?? 0) - (1 - eyeY / portraitSize) * height,
+  };
+}
+
+export function occludingCloseActors(arrival, onStage) {
+  if (arrival.halfBody) return [];
+  const close = [...onStage].filter(actor => actor.halfBody)
+    .map(actor => ({ portrait: { ...actor }, fixed: actor.fixedPosition }));
+  frameCloseActors(close);
+  const face = portraitEyePosition(arrival);
+  return close.filter(({ portrait }) => {
+    const eyes = portraitEyePosition(portrait);
+    const px = stageHeight * 100 * portrait.scale / portraitSize;
+    // A conservative region around the eyes in the neutral portrait canvas.
+    return Math.abs(face.x - eyes.x) < 120 * px * portraitAspect && Math.abs(face.y - eyes.y) < 150 * px;
+  }).map(({ portrait }) => portrait.id);
+}
+
 export function coversCloseViewport({ y, scale, anchorOffset }, cropBottom) {
   return y + stageHeight * (anchorOffset - 100 * scale * (1 - cropBottom)) >= 100;
 }
@@ -45,8 +73,7 @@ export function frameCloseActors(actors) {
   const eyeLine = solo ? 33 : 39;
   for (const { portrait, fixed } of actors) {
     const pose = String(portrait.variant).split('-')[0];
-    const landmarks = portraitEyes[portrait.character]?.[pose];
-    const eyes = Array.isArray(landmarks) ? landmarks : defaultEyes;
+    const eyes = portraitEyeLandmarks(portrait);
     // Kurisu's AB atlas uses a taller source profile than her C pose.
     const poseScale = portrait.character === 'kurisu' && pose === 'ab' ? 5500 / 5020 : 1;
     portrait.scale = Math.min(6.4, portrait.scale * zoom * poseScale);
