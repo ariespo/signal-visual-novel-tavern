@@ -103,20 +103,26 @@ export function textMouthTimeline(text) {
 
 export function createTextSpeech(actor, text, now = () => performance.now()) {
   const timeline = textMouthTimeline(text);
-  let started = now();
+  let started = null;
   let pausedAt = null;
   let stopped = false;
-  const remaining = () => stopped ? 0 : Math.max(0, timeline.durationMs - ((pausedAt ?? now()) - started));
-  const active = () => pausedAt === null && remaining() > 0;
+  const elapsed = () => started === null ? 0 : (pausedAt ?? now()) - started;
+  const remaining = () => stopped ? 0 : Math.max(0, timeline.durationMs - elapsed());
+  const active = () => started !== null && pausedAt === null && remaining() > 0;
   return {
     actor,
     active,
     remaining,
-    shape: () => active() ? timeline.shapeAt(now() - started) : 0,
+    shape: () => active() ? timeline.shapeAt(elapsed()) : 0,
+    start() {
+      if (started !== null || pausedAt !== null || stopped) return false;
+      started = now();
+      return true;
+    },
     pause(paused) {
       if (paused && pausedAt === null) pausedAt = now();
       if (!paused && pausedAt !== null) {
-        started += now() - pausedAt;
+        if (started !== null) started += now() - pausedAt;
         pausedAt = null;
       }
     },

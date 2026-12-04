@@ -671,8 +671,6 @@ function step(fromTimer = false) {
   }
   const node = activeStory[progress.id];
   if (!revealed) {
-    stopTextSpeech();
-    syncStage();
     revealLine();
     return;
   }

@@ -284,7 +284,7 @@ export function createStage(root, catalog, { emote } = {}) {
     return { index: playback.index, atlas };
   }
 
-  function composePortrait(sprite, now, pagePlan, mouth, eyes, legacyBlink) {
+  function composePortrait(sprite, now, pagePlan, mouth, eyes, legacyBlink, speaksText) {
     const action = enabled && !sprite.performanceStopped && sprite.performanceAction;
     const sample = action && actionFrame(sprite, action, now, pagePlan);
     if (sprite.stillAtlas?.ready) sprite.stillFallback = null;
@@ -310,6 +310,10 @@ export function createStage(root, catalog, { emote } = {}) {
     if (sample && sprite.motion) stopAction(sprite);
     const index = sample?.index ?? 0;
     const frame = entry.frames[index];
+    // Sample the first mouth shape as soon as an atlas is drawable, even if the next tick is late.
+    if (speaksText && (frame.mouth[1] || frame.mouth[2]) && textSpeech.start?.()) {
+      mouth = textSpeech.shape();
+    }
     const appliedMouth = portraitMouth(frame, mouth, eyes);
     const appliedEyes = eyes === 'closed' && (frame.blink?.[appliedMouth] || frame.blink?.[0]) ? 'closed' : 'open';
     const painted = sprite.painted ??= {};
@@ -354,14 +358,18 @@ export function createStage(root, catalog, { emote } = {}) {
   function refreshFaces(now) {
     const pagePlan = motionPagePlan();
     const voiceMouth = enabled && voice ? mouthAtTime(voice, voice.clock()) : 0;
-    textActive = enabled && Boolean(textSpeech) && textSpeech.active?.() !== false;
-    const textMouth = textActive ? textSpeech.shape() : 0;
+    const canSpeak = enabled && blinkVisible && onScreen;
     for (const [id, sprite] of sprites) {
       const { face, blink, layer, base } = sprite;
       const eyes = blink?.clock?.(now, enabled && canBlink(sprite)) ?? 'open';
-      const mouth = id === voice?.actor ? voiceMouth : id === textSpeech?.actor ? textMouth : 0;
-      const legacyMouth = id === voice?.actor ? mouth : [0, 2, 5][mouth];
+      const speaksVoice = id === voice?.actor;
+      const speaksText = canSpeak && !speaksVoice && id === textSpeech?.actor;
       const live = sprite.live;
+      const legacyMouthReady = face && !layer.classList.contains('has-motion') &&
+        (loadedFaces.has(face.get('open-2')) || loadedFaces.has(face.get('open-5')));
+      if (speaksText && (live?.player || legacyMouthReady)) textSpeech.start?.();
+      const mouth = speaksVoice ? voiceMouth : speaksText ? textSpeech.shape() : 0;
+      const legacyMouth = speaksVoice ? mouth : [0, 2, 5][mouth];
       if (live?.player) {
         try {
           const visible = enabled && blinkVisible;
@@ -390,11 +398,15 @@ export function createStage(root, catalog, { emote } = {}) {
       const file = loadedFaces.has(selected) ? selected : base;
       sprite.showStill(file, sprite.expressionStill, sprite.neutralStill);
       if (layer.dataset.eyes !== eyes) layer.dataset.eyes = eyes;
-      const atlasMouth = id === voice?.actor ? voiceAperture(mouth) : mouth;
-      const composedMouth = composePortrait(sprite, now, pagePlan, atlasMouth, eyes, eyes !== 'open' && loadedFaces.has(selected));
-      const shownMouth = composedMouth ?? mouth;
+      const atlasMouth = speaksVoice ? voiceAperture(mouth) : mouth;
+      const composedMouth = composePortrait(
+        sprite, now, pagePlan, atlasMouth, eyes, eyes !== 'open' && loadedFaces.has(selected), speaksText,
+      );
+      const showsLegacy = !layer.classList.contains('has-motion') && loadedFaces.has(selected);
+      const shownMouth = composedMouth ?? (showsLegacy ? mouth : 0);
       if (layer.dataset.mouth !== String(shownMouth)) layer.dataset.mouth = String(shownMouth);
     }
+    textActive = canSpeak && Boolean(textSpeech) && textSpeech.active?.() !== false;
     trimAtlasCache();
   }
 

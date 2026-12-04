@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createBlinkClock } from '../game/portrait-performance.mjs';
+import { createBlinkClock, createTextSpeech } from '../game/portrait-performance.mjs';
 import { createStageCatalog, resolveStageFrame } from '../game/stage-model.mjs';
 import {
   advancePortraitPlayback, paintPortrait, portraitFrameIndex, portraitPageWindow, updatePortraitFace,
@@ -36,6 +36,30 @@ test('keeps separate actors independent and starts a fresh wait when the stage r
   assert.equal(first(12_500, true), 'closed');
   assert.equal(second(12_500, true), 'open');
   assert.equal(second(13_500, true), 'closed');
+});
+
+test('keeps a short text speech cue ready while a cold portrait decodes', () => {
+  let now = 0;
+  const cue = createTextSpeech('speaker', '你好！', () => now);
+  assert.equal(cue.active(), false);
+  assert.equal(cue.shape(), 0);
+  now = 4000;
+  assert.equal(cue.remaining(), 440);
+  assert.equal(cue.start(), true);
+  assert.equal(cue.active(), true);
+  assert.equal(cue.shape(), 1);
+  now += 185;
+  assert.equal(cue.shape(), 2);
+  assert.equal(cue.start(), false);
+  assert.equal(cue.shape(), 2);
+  cue.pause(true);
+  now += 800;
+  assert.equal(cue.active(), false);
+  cue.pause(false);
+  assert.equal(cue.shape(), 2);
+  cue.stop();
+  assert.equal(cue.remaining(), 0);
+  assert.equal(cue.start(), false);
 });
 
 test('retains consecutive motion samples over a delayed page or browser callback', () => {
