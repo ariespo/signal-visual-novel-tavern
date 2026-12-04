@@ -26,3 +26,12 @@ test('a long unbroken text splits at a complete grapheme and always progresses',
   assert.equal(fitDialoguePage(`${grapheme}abc`, () => false), grapheme);
   assert.equal(fitDialoguePage('1234567890', text => text.length <= 4), '1234');
 });
+
+test('a nearly fitting dialogue breaks at a sentence instead of leaving a three-character page', () => {
+  const first = '研究室忽然传来一声清脆的铃响，窗边的旧风扇还在慢悠悠地转。你刚才也听见了吗？';
+  const second = '她把没拆封的信轻轻搁在桌角，顺手关掉亮了一夜的台灯，等脚步声远去才伸手去拿。';
+  const fits = text => text.length <= first.length + second.length - 3;
+
+  assert.equal(fitDialoguePage(first + second, fits), first);
+  assert.equal(fitDialoguePage(second, fits), second);
+});

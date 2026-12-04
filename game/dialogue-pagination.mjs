@@ -31,11 +31,17 @@ export function fitDialoguePage(text, fits) {
     else high = middle;
   }
 
-  // Prefer a sentence break if it leaves most of the page filled.
-  for (let boundary = low; boundary > Math.floor(low * .75); boundary--) {
+  const shortTail = Math.min(8, Math.floor(low / 4));
+  const balance = text.length - ends[low] <= shortTail;
+  const earliest = Math.floor(low * (balance ? .5 : .75));
+  // Look farther back for a sentence break when the remaining text can still fit on one page.
+  for (let boundary = low; boundary > earliest; boundary--) {
     const page = text.slice(0, ends[boundary]);
-    if (/[。！？!?；;…][」』）”’】》〉]*\s*$/u.test(page) &&
-        !/^[。！？!?；;…」』）”’】》〉]/u.test(text.slice(ends[boundary]))) return page;
+    if (!/[。！？!?；;…][」』）”’】》〉]*\s*$/u.test(page)) continue;
+    const remainder = text.slice(ends[boundary]);
+    if (/^[。！？!?；;…」』）”’】》〉]/u.test(remainder)) continue;
+    if (balance && (remainder.length <= shortTail || !fits(remainder))) continue;
+    return page;
   }
   return text.slice(0, ends[Math.max(1, low)]);
 }
