@@ -11,6 +11,7 @@ import { buildAssetLibrary } from './asset-library.mjs';
 import { initializeNativeConfigPages } from './native-config-pages.mjs';
 import { addHistoryReplay, mountStoryPages } from './native-story-pages.mjs';
 import { mountSourceDialogueHud } from './source-dialogue-hud.mjs';
+import { dialogueCharacters, measureDialoguePage } from './dialogue-pagination.mjs';
 import { createTextSpeech, sourceVoiceLevels } from './portrait-performance.mjs';
 import { mountNativeTitlePages } from './native-page-shell.mjs';
 import { initNativeArchivePages } from './native-archive-pages.mjs';
@@ -118,6 +119,8 @@ let choiceTimer;
 let hudHidden = false;
 let noticeTimer;
 let revealed = false;
+let dialoguePage = null;
+let dialogueOffset = 0;
 let audioUnlocked = false;
 let stageCue = 0;
 let stageVoice = null;
@@ -441,9 +444,10 @@ function setMode(value) {
 
 function scheduleMode() {
   clearTimeout(modeTimer);
-  if (!gameVisible || waitingForReply || linePending || storyScreen.hidden || currentDialog()) return;
+  if (!gameVisible || waitingForReply || linePending || dialoguePage === null || storyScreen.hidden || currentDialog()) return;
   const node = activeStory[progress.id];
-  if (node.choices || node.ending || (mode === 'skip' && !canSkip(progress, seen, activeStory))) {
+  if ((isLastDialoguePage(node) && (node.choices || node.ending)) ||
+      (mode === 'skip' && !canSkip(progress, seen, activeStory))) {
     mode = '';
     $('auto').setAttribute('aria-pressed', 'false');
     $('skip').setAttribute('aria-pressed', 'false');
@@ -451,31 +455,43 @@ function scheduleMode() {
   }
   if (mode === 'skip' || mode === 'force-skip') modeTimer = setTimeout(() => step(true), 170);
   if (mode === 'auto' && revealed) {
-    modeTimer = setTimeout(() => step(true), Math.max(1250, node.text.length * 65, stageTextSpeech?.remaining() ?? 0));
+    modeTimer = setTimeout(() => step(true), Math.max(1250, dialoguePage.length * 65, stageTextSpeech?.remaining() ?? 0));
   }
+}
+
+function isLastDialoguePage(node) {
+  return dialoguePage !== null && dialogueOffset + dialoguePage.length >= node.text.length;
+}
+
+function updateDialogueHud(node, instant = false) {
+  const lastPage = isLastDialoguePage(node);
+  dialogueHud.update({
+    speaker: node.speaker, waiting: revealed && (!lastPage || !node.choices && !canReplyTo(node)),
+    ending: lastPage && Boolean(node.ending), instant,
+    visible: !hudHidden && node.hud?.visible !== false && (!canReplyTo(node) || Boolean(node.text)),
+  });
 }
 
 function revealLine() {
   const node = activeStory[progress.id];
-  const replyReady = canReplyTo(node);
+  const lastPage = isLastDialoguePage(node);
+  const replyReady = lastPage && canReplyTo(node);
   clearInterval(textTimer);
-  line.textContent = node.text;
-  document.getElementById('spoken-dialogue').textContent = node.speaker ? node.speaker + '：' + node.text : node.text;
+  line.textContent = dialoguePage;
+  $('spoken-dialogue').textContent = node.speaker ? node.speaker + '：' + dialoguePage : dialoguePage;
   const endLabel = replyReady ? '选择或输入下一步' : fullscreenTavern ? '等待下一条回复' : '返回标题';
-  advanceButton.setAttribute('aria-label', node.ending ? endLabel : '继续对话');
-  marker.textContent = node.ending && !replyReady ? endLabel + (fullscreenTavern ? '' : ' ↵') : '';
-  dialogueHud.update({
-    speaker: node.speaker, waiting: !node.choices && !replyReady, ending: Boolean(node.ending),
-    visible: !hudHidden && node.hud?.visible !== false && (!replyReady || Boolean(node.text)),
-  });
+  advanceButton.setAttribute('aria-label', lastPage ? (node.ending ? endLabel : '继续对话') : '继续阅读本段');
+  marker.textContent = !lastPage ? '↵' : node.ending && !replyReady ? endLabel + (fullscreenTavern ? '' : ' ↵') : '';
   revealed = true;
-  if (!seen.has(progress.id)) {
+  updateDialogueHud(node);
+  if (lastPage && !seen.has(progress.id)) {
     seen.add(progress.id);
     write('seen', [...seen]);
   }
   const hasReplyOptions = replyReady && Boolean(node.replyOptions?.length);
-  choices.hidden = !node.choices && !hasReplyOptions;
+  choices.hidden = !lastPage || (!node.choices && !hasReplyOptions);
   if (replyReady) tavernReply.show({ hasOptions: hasReplyOptions });
+  else tavernReply?.hide();
   if (!choices.hidden) {
     choices.dataset.choiceState = 'show';
   }
@@ -485,6 +501,54 @@ function revealLine() {
   }
   scheduleMode();
 }
+
+function typeDialoguePage(instant, previousText = '') {
+  clearInterval(textTimer);
+  clearTimeout(modeTimer);
+  if (instant || dialoguePage.length <= previousText.length || !settings.textSpeed || mode === 'skip' || mode === 'force-skip') {
+    revealLine();
+    return;
+  }
+  const typed = document.createTextNode(previousText);
+  line.replaceChildren(typed);
+  const characters = dialogueCharacters(dialoguePage.slice(previousText.length));
+  textTimer = setInterval(() => {
+    typed.appendData(characters.next().value);
+    if (typed.length === dialoguePage.length) revealLine();
+  }, settings.textSpeed);
+}
+
+function startDialoguePage(instant = false) {
+  const node = activeStory[progress.id];
+  revealed = false;
+  dialoguePage = null;
+  marker.textContent = '';
+  advanceButton.tabIndex = 0;
+  advanceButton.setAttribute('aria-label', '显示本页完整文本');
+  updateDialogueHud(node, instant || Boolean(node.hud?.instant));
+  dialoguePage = measureDialoguePage(line, advanceButton, node.text.slice(dialogueOffset));
+  stopTextSpeech();
+  if (!instant && mode !== 'skip' && mode !== 'force-skip' && node.speaker && node.focus && !stageVoice && dialoguePage) {
+    stageTextSpeech = createTextSpeech(node.focus, dialoguePage);
+    stageTextSpeech.pause(!gameVisible || Boolean(currentDialog()));
+  }
+  syncStage();
+  typeDialoguePage(instant);
+}
+
+function refitDialoguePage() {
+  if (!gameVisible || storyScreen.hidden || !advanceButton.clientWidth || waitingForReply ||
+      linePending || choiceTimer || dialoguePage === null) return;
+  const node = activeStory[progress.id];
+  const resizedPage = measureDialoguePage(line, advanceButton, node.text.slice(dialogueOffset));
+  if (resizedPage === dialoguePage) return;
+  dialoguePage = resizedPage;
+  advanceButton.tabIndex = 0;
+  typeDialoguePage(revealed, line.textContent.slice(0, resizedPage.length));
+}
+
+new ResizeObserver(refitDialoguePage).observe(advanceButton);
+document.fonts?.addEventListener('loadingdone', refitDialoguePage);
 
 function canReplyTo(node) {
   return Boolean(tavernReply && activeStory === floorStory && node.ending);
@@ -507,7 +571,7 @@ function choiceButton(text) {
   return button;
 }
 
-async function renderLine(instant = false) {
+async function renderLine(instant = false, offset = 0) {
   clearTimeout(choiceTimer);
   choiceTimer = undefined;
   delete storyScreen.dataset.choicePending;
@@ -515,6 +579,8 @@ async function renderLine(instant = false) {
   clearTimeout(modeTimer);
   stopTextSpeech();
   const node = activeStory[progress.id];
+  dialoguePage = null;
+  dialogueOffset = Number.isInteger(offset) && offset >= 0 && offset < node.text.length ? offset : 0;
   const cue = ++stageCue;
   tavernReply?.hide();
   choices.hidden = true;
@@ -532,26 +598,9 @@ async function renderLine(instant = false) {
   stage.dataset.scene = node.scene;
   const speaking = !instant && mode !== 'skip' && mode !== 'force-skip' && node;
   prepareVoice(speaking || null);
-  if (speaking?.speaker && speaking.focus && !stageVoice) {
-    stageTextSpeech = createTextSpeech(speaking.focus, speaking.text);
-    stageTextSpeech.pause(!gameVisible || Boolean(currentDialog()));
-  }
   syncAudio();
-  syncStage();
-  if (node.next && speaking) {
-    presentation.prepare(activeStory[node.next], { motion: playPortraitMotion() });
-  }
   speaker.textContent = node.speaker || '';
   speaker.hidden = !node.speaker;
-  dialogueHud.update({
-    speaker: node.speaker, ending: Boolean(node.ending),
-    visible: !hudHidden && node.hud?.visible !== false && (!canReplyTo(node) || Boolean(node.text)),
-    instant: instant || Boolean(node.hud?.instant),
-  });
-  line.textContent = '';
-  marker.textContent = '';
-  advanceButton.tabIndex = 0;
-  advanceButton.setAttribute('aria-label', '显示完整台词');
   delete choices.dataset.choiceState;
   choices.replaceChildren();
   for (const [index, choice] of (node.choices || []).entries()) {
@@ -584,34 +633,17 @@ async function renderLine(instant = false) {
       choices.append(button);
     }
   }
-  if (instant || !node.text || !settings.textSpeed || mode === 'skip' || mode === 'force-skip') {
-    revealLine();
-    return;
-  }
-  const characters = Array.from(node.text);
-  const typed = line.appendChild(document.createTextNode(''));
-  let count = 0;
-  textTimer = setInterval(() => {
-    count += 1;
-    if (count >= characters.length) {
-      revealLine();
-    } else {
-      typed.appendData(characters[count - 1]);
-    }
-  }, settings.textSpeed);
+  startDialoguePage(instant);
+  if (node.next && speaking) presentation.prepare(activeStory[node.next], { motion: playPortraitMotion() });
 }
 
 function setDialogueHidden(hidden) {
   hudHidden = hidden;
-  const node = activeStory[progress.id];
-  dialogueHud.update({
-    speaker: node.speaker, waiting: revealed && !node.choices && !node.ending,
-    ending: Boolean(node.ending), visible: !hidden && node.hud?.visible !== false && (!canReplyTo(node) || Boolean(node.text)),
-  });
+  updateDialogueHud(activeStory[progress.id]);
 }
 
 function step(fromTimer = false) {
-  if (!gameVisible || waitingForReply || choiceTimer || linePending) return;
+  if (!gameVisible || waitingForReply || choiceTimer || linePending || dialoguePage === null) return;
   if (hudHidden && !fromTimer) {
     setDialogueHidden(false);
     return;
@@ -621,6 +653,11 @@ function step(fromTimer = false) {
     stopTextSpeech();
     syncStage();
     revealLine();
+    return;
+  }
+  if (!isLastDialoguePage(node)) {
+    dialogueOffset += dialoguePage.length;
+    startDialoguePage();
     return;
   }
   if (node.ending) {
@@ -647,7 +684,7 @@ function showStory(snapshot = null, playSeconds = 0, { keepDialog = false, keepS
   title.hidden = true;
   storyScreen.hidden = false;
   refreshSettings();
-  renderLine(Boolean(snapshot)).then(() => {
+  renderLine(Boolean(snapshot), progress.id === snapshot?.id ? snapshot.dialogueOffset : 0).then(() => {
     if (!storyScreen.hidden && !currentDialog() && choices.hidden && advanceButton.tabIndex >= 0) advanceButton.focus();
   });
 }
@@ -744,7 +781,8 @@ function refreshDialogState() {
 
 function saveTo(kind, index) {
   const elapsed = priorPlaySeconds + (performance.now() - resumedAt) / 1000;
-  const next = writeSaveSlot(saves, kind, index, progress, new Date().toISOString(), elapsed);
+  const snapshot = dialogueOffset ? { ...progress, dialogueOffset } : progress;
+  const next = writeSaveSlot(saves, kind, index, snapshot, new Date().toISOString(), elapsed);
   if (!write('saveArchive', next)) {
     currentDialog()?.close();
     playSystemCue('error');
@@ -847,7 +885,8 @@ function listsTo(element, entries) {
 }
 
 function visibleHistory() {
-  return readHistory(progress, activeStory).slice(0, revealed ? undefined : -1);
+  const read = revealed && isLastDialoguePage(activeStory[progress.id]);
+  return readHistory(progress, activeStory).slice(0, read ? undefined : -1);
 }
 
 const floorGallery = inTavern ? createFloorGallery(tracks, sceneImage) : null;
@@ -1164,10 +1203,12 @@ if (inTavern) {
       for (const id of ['advance', 'system', 'auto', 'skip', 'phone', 'title-reader', 'story-reader']) $(id).disabled = busy;
       refreshSaveButtons();
       if (tavernStarted && !storyScreen.hidden) {
-        const canReply = canReplyTo(activeStory[progress.id]) && revealed;
+        const node = activeStory[progress.id];
+        const canReply = canReplyTo(node) && revealed && isLastDialoguePage(node);
         if (busy) tavernReply?.show({ hasOptions: canReply && !choices.hidden });
         else if (!canReply) tavernReply?.hide();
       }
+      if (!busy) refitDialoguePage();
       scheduleMode();
     }
     function refreshFullscreen(event) {
@@ -1218,6 +1259,7 @@ if (inTavern) {
       stageTextSpeech?.pause(!gameVisible || Boolean(currentDialog()));
       if (!storyScreen.hidden) syncStage();
       syncAudio();
+      if (gameVisible) refitDialoguePage();
       scheduleMode();
     });
     refreshFullscreen();
