@@ -31,7 +31,7 @@ export function mountSourceDialogueHud({ dialogue, line, marker, advance }) {
     const resizeObserver = new view.ResizeObserver(positionWaitMarker);
     resizeObserver.observe(advance);
     resizeObserver.observe(line);
-    line.ownerDocument.fonts?.ready.then(positionWaitMarker);
+    line.ownerDocument.fonts?.addEventListener('loadingdone', positionWaitMarker);
   }
 
   return {

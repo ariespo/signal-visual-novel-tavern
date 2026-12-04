@@ -130,7 +130,7 @@
 
   .story-stage [data-source-dialogue]:not([data-source-ending="true"]) .advance-marker {
     inset: var(--source-wait-y, auto) auto auto var(--source-wait-x, auto);
-    transform: translate(-50%, -50%);
+    transform: translateY(-50%);
     font-size: 0;
     width: 2.604167cqw;
     height: 2.604167cqw;
