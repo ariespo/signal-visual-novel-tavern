@@ -32,10 +32,18 @@ test('routes published files and static portrait responses through the media ind
   assert.equal(assetUrl(query), 'http://127.0.0.1:47843' + query);
 });
 
-test('keeps core media usable when its hosted index cannot be fetched or has the wrong version', async () => {
+test('uses the published image sites even when the media map cannot load', async () => {
   setMediaBase(hostedTavernMediaBase);
   assert.equal(await loadHostedMediaMap(async () => Response.json({ version: 2 })), false);
   assert.equal(await loadHostedMediaMap(async () => { throw new Error('connection lost'); }), false);
   assert.equal(assetUrl('/assets.json'), hostedTavernMediaBase + 'assets.json');
+  assert.equal(assetUrl('/assets/imported/characters/index.json'), hostedTavernMediaBase + 'assets/imported/characters/index.json');
+  assert.equal(assetUrl('/assets/imported/effects/index.json'), hostedTavernMediaBase + 'assets/imported/effects/index.json');
+  for (const role of ['suzuha', 'nae']) {
+    const path = `/assets/imported/characters/${role}/a/still.webp`;
+    assert.equal(assetUrl(path), `https://ariespo.github.io/signal-visual-novel-media-characters/r1${path}`);
+  }
+  assert.equal(assetUrl('/assets/imported/effects/video/ct01a.webm'),
+    'https://ariespo.github.io/signal-visual-novel-media-effects/r1/assets/imported/effects/video/ct01a.webm');
   assert.equal(assetUrl('/portrait-performance?character=kurisu'), 'data:application/json,null');
 });

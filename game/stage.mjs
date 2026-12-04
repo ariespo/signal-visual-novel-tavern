@@ -2,6 +2,7 @@ import { portraitMotionDetails, resolveStageFrame, selectPortraitMotion } from '
 import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
 import { loadPortraitAtlasSource } from './portrait-atlas-source.mjs';
+import { mountPortraitStill } from './portrait-still.mjs';
 import {
   advancePortraitPlayback, nextPortraitFrame, paintPortrait, portraitMouth, portraitPageWindow, updatePortraitFace, voiceAperture,
 } from './portrait-composition.mjs';
@@ -350,7 +351,7 @@ export function createStage(root, catalog, { emote } = {}) {
     textActive = enabled && Boolean(textSpeech) && textSpeech.active?.() !== false;
     const textMouth = textActive ? textSpeech.shape() : 0;
     for (const [id, sprite] of sprites) {
-      const { face, blink, still, layer, base } = sprite;
+      const { face, blink, layer, base } = sprite;
       const eyes = blink?.clock?.(now, enabled && canBlink(sprite)) ?? 'open';
       const mouth = id === voice?.actor ? voiceMouth : id === textSpeech?.actor ? textMouth : 0;
       const legacyMouth = id === voice?.actor ? mouth : [0, 2, 5][mouth];
@@ -381,7 +382,7 @@ export function createStage(root, catalog, { emote } = {}) {
       const selected = face && (!sprite.detailedStill || eyes !== 'open' || legacyMouth !== 0)
         ? faceFrameSource(face, eyes, legacyMouth) : null;
       const file = loadedFaces.has(selected) ? selected : base;
-      if (still.getAttribute('src') !== file) still.src = file;
+      sprite.showStill(file, sprite.expressionStill, sprite.neutralStill);
       if (layer.dataset.eyes !== eyes) layer.dataset.eyes = eyes;
       const atlasMouth = id === voice?.actor ? voiceAperture(mouth) : mouth;
       const composedMouth = composePortrait(sprite, now, pagePlan, atlasMouth, eyes, eyes !== 'open' && loadedFaces.has(selected));
@@ -528,12 +529,11 @@ export function createStage(root, catalog, { emote } = {}) {
         layer.className = 'stage-actor';
         layer.dataset.actor = actor.id;
         const still = document.createElement('img');
-        still.crossOrigin = 'anonymous';
         still.className = 'stage-actor-still';
         still.alt = '';
         layer.append(still);
         root.append(layer);
-        sprites.set(actor.id, sprite = { layer, still });
+        sprites.set(actor.id, sprite = { layer, showStill: mountPortraitStill(still) });
       }
       const { layer } = sprite;
       layer.style.setProperty('--actor-x', actor.x + '%');
@@ -544,6 +544,8 @@ export function createStage(root, catalog, { emote } = {}) {
       layer.style.zIndex = String(200 + actor.z);
       layer.dataset.speaking = String(Boolean(directions.focus && actor.focused));
       sprite.base = actor.still;
+      sprite.expressionStill = actor.expressionStill;
+      sprite.neutralStill = actor.neutralStill;
       sprite.detailedStill = actor.detailedStill;
       if (sprite.character !== actor.character || sprite.variant !== actor.variant) {
         stopAction(sprite);

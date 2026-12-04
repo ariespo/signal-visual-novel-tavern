@@ -43,7 +43,13 @@ export async function loadHostedMediaMap(request = fetch) {
 
 function hostedFile(pathname, search = '', hash = '') {
   const part = hostedRoutes?.files[decodeURIComponent(pathname)];
-  const target = Number.isInteger(part) ? hostedRoutes.parts[part] : base;
+  let target = Number.isInteger(part) ? hostedRoutes.parts[part] : null;
+  const imported = /^\/assets\/imported\/(characters|effects)\/(.+)$/.exec(pathname);
+  if (!target && imported && imported[2] !== 'index.json') {
+    // The static asset sites are known even if the optional atlas map did not load.
+    target = new URL(base);
+    target.pathname = base.pathname.replace(/^\/[^/]+/, '$&-' + imported[1]);
+  }
   return new URL(pathname.slice(1) + search + hash, target ?? base).href;
 }
 
@@ -54,8 +60,8 @@ export function assetUrl(path) {
   const pathname = url.pathname.slice(base.pathname.length - 1);
   if (pathname === '/portrait-performance') {
     if (!url.search) return hostedFile('/portrait-capabilities.json');
+    if (url.search === '?detail=close') return hostedFile('/portrait-detail-capabilities.json');
     const params = url.searchParams;
-    if (params.size === 1 && params.get('detail') === 'close') return hostedFile('/portrait-detail-capabilities.json');
     const cue = ['character', 'variant', 'expression', 'action', 'detail'].map(field => params.get(field) ?? '');
     const manifest = hostedRoutes?.portraits[JSON.stringify(cue)];
     return typeof manifest === 'string' && /^\/manifests\/(?:basic|detail)\/[a-z0-9-]+\.json$/.test(manifest)

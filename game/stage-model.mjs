@@ -308,6 +308,7 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     }
     return {
       ...portrait, detail, motionDetail, still: detailStill || fallbackStill, detailedStill: Boolean(detailStill),
+      expressionStill: stillState?.src, neutralStill: variant.still,
       performanceStill, performanceAction, pendingPerformanceAction: Boolean(pending), action: playing,
       face: stillState || detail ? null : catalog.nativeFace(character, variant.id),
       focused: !focus || portrait.id === focus,
