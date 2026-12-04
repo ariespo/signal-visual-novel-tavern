@@ -2,6 +2,7 @@ import { findPlayableTavernFloor, readLatestTavernStatData } from '../game/taver
 import { createRouteWorldbookSync } from '../game/tavern-route-worldbook.mjs';
 import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
+import { updateOpeningPlayerName } from './host-opening.mjs';
 import { defaultTavernMediaBase, resolveTavernMediaBase } from './media-base.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
@@ -152,6 +153,7 @@ const gameDocument = `<!doctype html>
       window.getCurrentMessageId = bridge.getCurrentMessageId;
       window.getChatMessages = bridge.getChatMessages;
       window.getSignalVnChatId = bridge.getChatId;
+      window.getSignalVnPlayerName = bridge.getPlayerName;
       window.getSignalVnLatestMessageId = bridge.getLatestMessageId;
       window.getSignalVnLatestStatData = bridge.getLatestStatData;
       window.getSignalVnArchive = bridge.getArchive;
@@ -181,6 +183,16 @@ function getChatId() {
 function getCharacterId() {
   const id = globalThis.SillyTavern?.characterId;
   return id != null ? String(id) : null;
+}
+
+function getPlayerName() {
+  try {
+    const name = typeof substitudeMacros === 'function' ? substitudeMacros('{{user}}') : '';
+    if (name && name !== '{{user}}') return name;
+  } catch {
+    // The host can still be initializing its macro registry.
+  }
+  return globalThis.SillyTavern?.name1;
 }
 
 function getGenerate() {
@@ -359,6 +371,7 @@ function mountGame() {
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
     getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.message }] : [],
     getChatId: () => activeChatId,
+    getPlayerName,
     getLatestMessageId: hostArchive.getLatestMessageId,
     getLatestStatData: () => !disposed && !pendingReset && activeChatId && getChatId() === activeChatId
       ? readLatestTavernStatData() : null,
@@ -632,6 +645,13 @@ function mountGame() {
   if (globalThis.Mvu) attachMvu();
   else if (typeof waitGlobalInitialized === 'function') {
     Promise.resolve(waitGlobalInitialized('Mvu')).then(attachMvu, () => {});
+  }
+  if (typeof setChatMessages === 'function' && activeChatId !== null) {
+    const initialChat = activeChatId;
+    const isCurrent = () => !disposed && initialChat === getChatId() && characterId === getCharacterId() && !isHostGenerating();
+    void updateOpeningPlayerName({ getLastMessageId, getChatMessages, setChatMessages, isCurrent })
+      .then(changed => { if (changed && isCurrent()) syncFloorNow(); })
+      .catch(error => console.warn('开场白称呼更新失败', error));
   }
   syncLayout();
 }

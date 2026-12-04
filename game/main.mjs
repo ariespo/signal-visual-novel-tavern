@@ -182,6 +182,17 @@ function installFloorStory(text, previousNode) {
   const { graph, warnings } = compileFloorScript(text, floorPlaybackOptions, previousNode);
   if (warnings.length) console.warn('楼层播放提示', warnings);
   if (!graph['floor-1']) return false;
+  if (fullscreenTavern && currentFloor?.messageId === 0 && text.includes('{{user}}')) {
+    const name = window.getSignalVnPlayerName?.();
+    if (typeof name === 'string' && name) {
+      const expandName = value => value.replaceAll('{{user}}', () => name);
+      for (const node of Object.values(graph)) {
+        node.text = expandName(node.text);
+        if (node.speaker) node.speaker = expandName(node.speaker);
+        if (node.replyOptions) node.replyOptions = node.replyOptions.map(expandName);
+      }
+    }
+  }
   floorStory = graph;
   const firstPortrait = Object.values(graph).find(node => node.actors?.length);
   if (firstPortrait) presentation.prepare(firstPortrait, { motion: playPortraitMotion() });
