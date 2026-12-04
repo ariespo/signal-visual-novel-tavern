@@ -32,11 +32,13 @@ internal static class RenderPortraitDetail
         bool useNeutralSmileEyebrows = false;
         bool tightCrop = false;
         bool compactMotion = false;
+        bool sharpMotion = false;
         for (int index = 6; index < args.Length; index++)
         {
             if (args[index] == "--neutral-smile-eyebrows") useNeutralSmileEyebrows = true;
             else if (args[index] == "--tight-crop") tightCrop = true;
             else if (args[index] == "--motion-30") compactMotion = true;
+            else if (args[index] == "--sharp-motion") sharpMotion = true;
             else return 2;
         }
         string libraryDir = args[2];
@@ -50,7 +52,7 @@ internal static class RenderPortraitDetail
         try
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
-                args.Length >= 6, useNeutralSmileEyebrows, tightCrop, compactMotion);
+                args.Length >= 6, useNeutralSmileEyebrows, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion);
         }
         catch (Exception error)
         {
@@ -66,11 +68,11 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        bool useNeutralSmileEyebrows, bool tightCrop, bool compactMotion)
+        bool useNeutralSmileEyebrows, bool tightCrop, bool compactMotion, bool sharpMotion)
     {
-        int cropDivisor = compactMotion ? 2 : 1;
-        int width = tightCrop ? TightWidth / cropDivisor : size;
-        int height = tightCrop ? TightHeight / cropDivisor : size;
+        int cropQuarters = sharpMotion ? 3 : compactMotion ? 2 : 4;
+        int width = tightCrop ? TightWidth * cropQuarters / 4 : size;
+        int height = tightCrop ? TightHeight * cropQuarters / 4 : size;
         int ticksPerFrame = compactMotion ? 2 : 4;
         var renderWindow = new NativeWindow();
         renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = width, Height = height });

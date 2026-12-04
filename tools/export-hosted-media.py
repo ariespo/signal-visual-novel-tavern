@@ -15,6 +15,7 @@ DETAIL_FORMATS = {
     'tight': (4096, 2560, {'size': 7168, 'left': 1536, 'top': 0}, ('-tight-v1',)),
     'motion': (1536, 1536, None, ('-motion-v2', '-motion-v1')),
     'tight-motion': (2048, 1280, {'size': 3584, 'left': 768, 'top': 0}, ('-tight-motion-v2', '-tight-motion-v1')),
+    'sharp-motion': (3072, 1920, {'size': 5376, 'left': 1152, 'top': 0}, ('-sharp-motion-v1',)),
 }
 SHARD_LIMIT = 580 * 1024 * 1024
 
@@ -212,6 +213,7 @@ def main():
     export.write('core', '/portrait-capabilities.json', {'available': '' in kinds})
     export.write('core', '/portrait-detail-capabilities.json', {
         'available': 'close' in kinds, 'tight': 'tight' in kinds, 'motion': 'motion' in kinds,
+        'sharpMotion': 'sharp-motion' in kinds,
     })
     framing = local / 'portrait-framing.json'
     if framing.is_file():

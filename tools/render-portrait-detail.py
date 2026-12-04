@@ -18,8 +18,12 @@ VIEWPORT = (SIZE, SIZE)
 ATLAS_SIZE = 4096
 SUZUHA_CACHE_REVISION = 'brow-v1'
 DETAIL = 'close'
-COMPACT_DETAILS = ('motion', 'tight-motion')
-DETAIL_SUFFIXES = {'close': '', 'tight': '-tight-v1', 'motion': '-motion-v2', 'tight-motion': '-tight-motion-v2'}
+COMPACT_DETAILS = ('motion', 'tight-motion', 'sharp-motion')
+CROPPED_DETAILS = ('tight', 'tight-motion', 'sharp-motion')
+DETAIL_SUFFIXES = {
+    'close': '', 'tight': '-tight-v1', 'motion': '-motion-v2',
+    'tight-motion': '-tight-motion-v2', 'sharp-motion': '-sharp-motion-v1',
+}
 MOTION_PAGE_WIDTHS = (2048, 2304, 2560, 2816, 3072)
 TILE_HEADER = Struct('<4i')
 
@@ -81,7 +85,7 @@ def save_page(output, name, pages, width, height, tiles, *, compact):
     suffix = f'-p{len(pages)}' if pages else ''
     file = output / (name + suffix + '.webp')
     temporary = file.with_suffix('.tmp')
-    encoding = {'quality': 88} if compact else {'lossless': True, 'exact': True}
+    encoding = {'quality': 92 if DETAIL == 'sharp-motion' else 88} if compact else {'lossless': True, 'exact': True}
     atlas.save(temporary, format='WEBP', method=2, **encoding)
     temporary.replace(file)
     pages.append({'src': file.name, 'atlasWidth': width, 'atlasHeight': height})
@@ -227,7 +231,7 @@ def pack_detail(output, sources, actor, variant, cue, count, **_):
     }
     if compact:
         entry['frameRate'] = 30
-    if DETAIL in ('tight', 'tight-motion'):
+    if DETAIL in CROPPED_DETAILS:
         entry['crop'] = {'size': SIZE, 'left': (SIZE - VIEWPORT[0]) // 2, 'top': 0}
     if len(pages) > 1:
         entry['pages'] = pages
@@ -294,6 +298,8 @@ def main():
         parser.error('compact motion requires an action cue')
     if DETAIL == 'tight':
         SIZE, VIEWPORT = TIGHT_SIZE, TIGHT_VIEWPORT
+    elif DETAIL == 'sharp-motion':
+        SIZE, VIEWPORT = TIGHT_SIZE * 3 // 4, tuple(dimension * 3 // 4 for dimension in TIGHT_VIEWPORT)
     elif DETAIL == 'tight-motion':
         SIZE, VIEWPORT = TIGHT_SIZE // 2, tuple(dimension // 2 for dimension in TIGHT_VIEWPORT)
     elif DETAIL == 'motion':
@@ -316,10 +322,13 @@ def main():
         model_directory = Path(command[1]).parent
         if has_red_smile_eyebrows(model_directory.parent.name, model_directory.name):
             command = [*command, '--neutral-smile-eyebrows']
-        if DETAIL in ('tight', 'tight-motion'):
-            command = [*command, '--tight-crop']
-        if compact:
-            command = [*command, '--motion-30']
+        if DETAIL == 'sharp-motion':
+            command = [*command, '--sharp-motion']
+        else:
+            if DETAIL in CROPPED_DETAILS:
+                command = [*command, '--tight-crop']
+            if compact:
+                command = [*command, '--motion-30']
         return invoke(command, cwd)
 
     original.SIZE = SIZE
