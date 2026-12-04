@@ -28,6 +28,7 @@
   width: calc(100% + 2 * var(--reply-choice-bleed));
   margin: 0;
   padding: var(--reply-choice-bleed);
+  grid-auto-rows: max-content;
   gap: .366162cqw;
   overflow-x: hidden;
   overflow-y: auto;
@@ -37,14 +38,11 @@
 }
 
 .tavern-reply > .choices > .env-choice {
-  height: auto;
   min-height: max(2.4rem, 4.583333cqw);
-  padding: .1em .3em;
-  font-size: clamp(.92rem, 3.125cqw, 3.75rem);
+  font-size: clamp(.644rem, 2.1875cqw, 2.625rem);
   line-height: 1.1;
 }
 
-.tavern-reply .env-choice .env-choice-art { inset: 0; height: auto; translate: none; }
 .tavern-reply .env-choice-glow { inset: calc(-1 * var(--reply-choice-bleed)); }
 .tavern-reply > .choices > .env-choice:focus-visible { outline: 2px solid #ffdba9; outline-offset: -2px; }
 .tavern-reply > .choices > .env-choice:disabled { filter: brightness(.72); }
