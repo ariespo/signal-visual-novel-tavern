@@ -1,3 +1,5 @@
+import { loadMediaElement, releaseMediaElement } from './media-access.mjs';
+
 export const STORY_MUSIC_FADE_OUT_MS = 500;
 export const STORY_MUSIC_FADE_IN_MS = 1000;
 
@@ -12,6 +14,7 @@ export function createStoryMusic({
   now = () => performance.now(),
 } = {}) {
   let desired = '';
+  let playable = true;
   let volume = 1;
   let fadeInMs = STORY_MUSIC_FADE_IN_MS;
   let fadeOutMs = STORY_MUSIC_FADE_OUT_MS;
@@ -46,6 +49,7 @@ export function createStoryMusic({
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
+    releaseMediaElement(audio);
   }
 
   function play() {
@@ -102,15 +106,18 @@ export function createStoryMusic({
     if (!track) {
       if (!desired) return;
       const audio = createAudio();
-      track = { audio, src: desired, gain: 0 };
+      const incoming = { audio, src: desired, gain: 0, loading: true };
+      track = incoming;
       audio.loop = true;
       audio.volume = 0;
-      audio.src = desired;
-      play();
+      loadMediaElement(audio, desired, () => {
+        incoming.loading = false;
+        if (track === incoming && incoming.src === desired && playable) play();
+      });
     } else if (track.src !== desired) {
       pendingPlay = null;
       if (fade?.to !== 0) startFade(0, fadeOutMs);
-    } else if (pendingPlay) {
+    } else if (pendingPlay || track.loading) {
       return;
     } else if (track.audio.paused) {
       play();
@@ -128,7 +135,8 @@ export function createStoryMusic({
       volume = Number.isFinite(nextVolume) ? Math.max(0, Math.min(1, nextVolume)) : 1;
       fadeInMs = Number.isFinite(fadeIn) ? Math.max(0, fadeIn) : STORY_MUSIC_FADE_IN_MS;
       fadeOutMs = Number.isFinite(fadeOut) ? Math.max(0, fadeOut) : STORY_MUSIC_FADE_OUT_MS;
-      if (!unlocked || volume === 0) {
+      playable = unlocked && volume > 0;
+      if (!playable) {
         if (track?.src !== desired) release();
         else {
           cancelFade();

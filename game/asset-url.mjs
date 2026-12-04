@@ -1,3 +1,5 @@
+import { fetchMedia } from './media-access.mjs';
+
 export const hostedTavernMediaBase = 'https://ariespo.github.io/signal-visual-novel-media/r1/';
 let base = null;
 let hostedRoutes = null;
@@ -23,7 +25,7 @@ export function usesHostedMedia() {
   return base?.href === hostedTavernMediaBase;
 }
 
-export async function loadHostedMediaMap(request = fetch) {
+export async function loadHostedMediaMap(request = fetchMedia) {
   if (!usesHostedMedia()) return false;
   const selectedBase = base;
   try {

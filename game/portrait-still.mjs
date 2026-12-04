@@ -1,3 +1,5 @@
+import { loadMediaElement, releaseMediaElement } from './media-access.mjs';
+
 export function mountPortraitStill(image) {
   let preferred;
   let expression;
@@ -8,10 +10,11 @@ export function mountPortraitStill(image) {
   function loadNext() {
     const source = sources[next++];
     if (source) {
-      if (image.getAttribute('src') !== source) image.src = source;
+      loadMediaElement(image, source);
     } else {
       image.hidden = true;
       image.removeAttribute('src');
+      releaseMediaElement(image);
     }
   }
 

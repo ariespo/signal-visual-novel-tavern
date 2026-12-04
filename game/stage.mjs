@@ -3,6 +3,7 @@ import { timelineCanvas } from './atlas-timeline.mjs';
 import { blinkDurations, createBlinkClock, faceFrameSource, mouthAtTime } from './portrait-performance.mjs';
 import { loadPortraitAtlasSource } from './portrait-atlas-source.mjs';
 import { mountPortraitStill } from './portrait-still.mjs';
+import { loadMediaElement, releaseMediaElement } from './media-access.mjs';
 import {
   advancePortraitPlayback, nextPortraitFrame, paintPortrait, portraitMouth, portraitPageWindow, updatePortraitFace, voiceAperture,
 } from './portrait-composition.mjs';
@@ -17,7 +18,7 @@ function clip(item) {
   } else {
     node.alt = '';
   }
-  node.src = item.src;
+  loadMediaElement(node, item.src);
   return node;
 }
 
@@ -27,6 +28,7 @@ function removeClip(node) {
     node.removeAttribute('src');
     node.load();
   }
+  releaseMediaElement(node);
   node.remove();
 }
 
@@ -337,12 +339,16 @@ export function createStage(root, catalog, { emote } = {}) {
     image.crossOrigin = 'anonymous';
     image.fetchPriority = 'high';
     image.addEventListener('load', () => {
+      releaseMediaElement(image);
       pendingFaces.delete(file);
       loadedFaces.add(file);
       queueFaces();
     }, { once: true });
-    image.addEventListener('error', () => pendingFaces.delete(file), { once: true });
-    image.src = file;
+    image.addEventListener('error', () => {
+      releaseMediaElement(image);
+      pendingFaces.delete(file);
+    }, { once: true });
+    loadMediaElement(image, file);
   }
 
   function refreshFaces(now) {
@@ -515,6 +521,7 @@ export function createStage(root, catalog, { emote } = {}) {
       if (present.has(id)) continue;
       stopAction(sprite);
       closeLivePortrait(sprite);
+      releaseMediaElement(sprite.still);
       sprite.layer.remove();
       sprites.delete(id);
     }
@@ -533,7 +540,7 @@ export function createStage(root, catalog, { emote } = {}) {
         still.alt = '';
         layer.append(still);
         root.append(layer);
-        sprites.set(actor.id, sprite = { layer, showStill: mountPortraitStill(still) });
+        sprites.set(actor.id, sprite = { layer, still, showStill: mountPortraitStill(still) });
       }
       const { layer } = sprite;
       layer.style.setProperty('--actor-x', actor.x + '%');

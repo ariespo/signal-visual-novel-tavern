@@ -1,3 +1,5 @@
+import { readCachedMedia } from './media-access.mjs';
+
 async function loadImage(source, signal) {
   const image = new Image();
   image.crossOrigin = 'anonymous';
@@ -23,11 +25,22 @@ async function loadImage(source, signal) {
 
 export async function loadPortraitAtlasSource(source, signal, preferBitmap = false) {
   signal.throwIfAborted();
+  let storedBlob;
+  try {
+    const stored = await readCachedMedia(source);
+    if (stored) storedBlob = await stored.blob();
+  } catch {
+    // A cache problem should not prevent requesting the online copy.
+  }
+  signal.throwIfAborted();
   if (preferBitmap && typeof createImageBitmap === 'function') {
     try {
-      const response = await fetch(source, { mode: 'cors', signal });
-      if (!response.ok) throw new Error('Portrait atlas request failed');
-      const blob = await response.blob();
+      let blob = storedBlob;
+      if (!blob) {
+        const response = await fetch(source, { mode: 'cors', signal });
+        if (!response.ok) throw new Error('Portrait atlas request failed');
+        blob = await response.blob();
+      }
       signal.throwIfAborted();
       const bitmap = await createImageBitmap(blob);
       if (!signal.aborted) return bitmap;
@@ -36,6 +49,17 @@ export async function loadPortraitAtlasSource(source, signal, preferBitmap = fal
       // Older decoders or host policies can still allow HTML image loading.
     }
     signal.throwIfAborted();
+  }
+  if (storedBlob) {
+    let url;
+    try {
+      url = URL.createObjectURL(storedBlob);
+      return await loadImage(url, signal);
+    } catch {
+      signal.throwIfAborted();
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
   }
   return loadImage(source, signal);
 }
