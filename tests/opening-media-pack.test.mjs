@@ -33,5 +33,6 @@ test('the opening pack includes scene backgrounds and moving portraits used at b
     assert.ok(manifests.some(url => url.pathname.includes(`performance-${character}-`) && url.pathname.includes('-motion-')), character);
   }
   assert.ok(manifests.some(url => url.pathname.includes('performance-kurisu-c-lab-coat-') && url.pathname.includes('-tight-motion-')));
+  assert.ok(manifests.some(url => url.pathname.includes('performance-kurisu-c-lab-coat-') && url.pathname.includes('-sharp-motion-')));
   assert.ok(urls.some(url => /performance-suzuha-.+-motion-.+\.webp$/.test(url.pathname)));
 });

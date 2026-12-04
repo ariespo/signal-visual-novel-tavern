@@ -148,6 +148,13 @@ for (const node of Object.values(graph)) {
     await includePerformance(actor, '', stillQualities);
     if (actor.performanceActionId) {
       await includePerformance(actor, actor.performanceActionId, portraitMotionDetails(catalog, actor.motionDetail));
+      if (actor.motionDetail === 'tight') {
+        const url = performanceUrl(actor.character, actor.variant, actor.expression, actor.performanceActionId, 'sharp-motion');
+        if (url.startsWith('https:')) {
+          include(url, '高清近景动态图集');
+          for (const { src } of readJson(url).pages) include(assetUrl(src), '高清近景动态图集');
+        }
+      }
     }
   }
 }
