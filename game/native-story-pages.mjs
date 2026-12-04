@@ -94,7 +94,7 @@ function installMenu(dialog, surface) {
       surface.append(button);
     }
   }
-  dialog.append(dialog.querySelector('#story-reader'));
+  dialog.append(dialog.querySelector('#story-reader'), dialog.querySelector('#story-opening-media'));
   dialog.querySelector('.dialog-actions').hidden = true;
 }
 

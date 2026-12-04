@@ -101,6 +101,25 @@ h2 { margin: 0; font-size: 1.25rem; }
 #system-dialog {
   background: #192a35 var(--vn-hud-menu-png, none) no-repeat right bottom / min(100%, 29.5rem) auto;
 }
+#title-opening-media, #system-dialog.native-story-dialog > #story-opening-media {
+  position: absolute;
+  min-height: 44px;
+  padding-inline: .85rem;
+  border-color: #ebb58b9e;
+  background: #242022e8;
+  color: #fff2e4;
+  font-weight: 700;
+}
+#title-opening-media { inset: .75rem auto auto .75rem; z-index: 3; }
+#system-dialog.native-story-dialog > #story-opening-media {
+  top: calc(12% + 3.2rem);
+  left: 32%;
+  font-size: clamp(.9rem, 1.6vw, 1.4rem);
+}
+#title-opening-media:hover, #system-dialog.native-story-dialog > #story-opening-media:hover { background: #4a302d; }
+#opening-media-dialog p { line-height: 1.55; }
+#opening-media-status { font-variant-numeric: tabular-nums; }
+#opening-media-progress { width: 100%; accent-color: #ffc279; }
 .gallery {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; margin-top: .8rem;
 }

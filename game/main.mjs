@@ -25,6 +25,10 @@ import { resolveFloorSceneImage } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
 import { assetUrl, hasMediaBase, usesHostedMedia } from './asset-url.mjs';
+import { fetchMedia, loadMediaElement } from './media-access.mjs';
+import { openingMediaCache } from './opening-media-cache.mjs';
+import { mountOpeningMediaDialog } from './opening-media-dialog.mjs';
+import { openingMediaPack } from './opening-media-pack.mjs';
 import { findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
 import { createRouteWorldbookSync } from './tavern-route-worldbook.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
@@ -53,7 +57,8 @@ const dialogueHud = mountSourceDialogueHud({
 });
 
 const inTavern = isTavernFloor();
-const fullscreenTavern = inTavern && document.querySelector('[data-signal-vn]')?.dataset.vnMode === 'fullscreen';
+const mount = document.querySelector('[data-signal-vn]');
+const fullscreenTavern = inTavern && mount?.dataset.vnMode === 'fullscreen';
 const tavernReply = fullscreenTavern && typeof window.sendSignalVnMessage === 'function'
   ? createTavernReply({
     choices,
@@ -133,7 +138,7 @@ const playPortraitMotion = () => !settings.reduceMotion && !reducedMotion.matche
 async function jsonOr(url, fallback) {
   if (!hasMediaBase()) return fallback;
   try {
-    const response = await fetch(assetUrl(url), { signal: AbortSignal.timeout(usesHostedMedia() ? 15000 : 2500) });
+    const response = await fetchMedia(assetUrl(url), { signal: AbortSignal.timeout(usesHostedMedia() ? 15000 : 2500) });
     return (response.ok ? await response.json() : null) ?? fallback;
   } catch {
     return fallback;
@@ -242,7 +247,7 @@ for (const [cue, role] of [
     const sound = new Audio();
     sound.crossOrigin = 'anonymous';
     sound.preload = 'auto';
-    sound.src = source;
+    loadMediaElement(sound, source);
     systemSounds.set(cue, sound);
   }
 }
@@ -309,6 +314,11 @@ function stopTextSpeech() {
   stageTextSpeech = null;
 }
 
+function titleMusicTrack() {
+  return settingsDialog.open ? media('title-settings-music', audioFormats)
+    : currentDialog()?.hasAttribute('data-cover-stage') ? '' : titleSound;
+}
+
 function syncAudio() {
   syncVoice();
   if (!gameVisible) {
@@ -323,14 +333,13 @@ function syncAudio() {
     return;
   }
   storyMusic.stop();
-  const track = settingsDialog.open ? media('title-settings-music', audioFormats)
-    : currentDialog()?.hasAttribute('data-cover-stage') ? '' : titleSound;
-  if (audioUnlocked && track && music.volume) {
-    if (music.getAttribute('src') !== track) music.src = track;
-    if (music.paused) music.play().catch(() => {});
-  } else {
-    music.pause();
-  }
+  const track = titleMusicTrack();
+  if (!audioUnlocked || !track || !music.volume) music.pause();
+  if (track) loadMediaElement(music, track, () => {
+    if (audioUnlocked && gameVisible && !title.hidden && music.volume && music.paused && titleMusicTrack() === track) {
+      music.play().catch(() => {});
+    }
+  });
 }
 
 function refreshSettings() {
@@ -364,10 +373,11 @@ function setImage(element, source) {
     element.hidden = true;
     return;
   }
-  if (element.getAttribute('src') === source && !element.hidden) return;
   element.crossOrigin = 'anonymous';
-  element.src = source;
-  element.hidden = false;
+  return new Promise(resolve => loadMediaElement(element, source, () => {
+    element.hidden = false;
+    resolve();
+  }));
 }
 
 function syncBlinkVisibility() {
@@ -401,10 +411,10 @@ reducedMotion.addEventListener('change', () => {
 setImage($('title-art'), new URL('../assets/title-worldline.webp', import.meta.url).href);
 setImage($('title-wordmark-en'), new URL('../assets/title-wordmark-en.png', import.meta.url).href);
 setImage($('title-subtitle-zh'), new URL('../assets/title-subtitle-zh.png', import.meta.url).href);
-for (const portrait of $('title-cast').querySelectorAll('img')) {
+await Promise.all([...$('title-cast').querySelectorAll('img')].map(portrait => {
   const { titleCharacter, pose } = portrait.dataset;
-  setImage(portrait, catalog.characters.get(titleCharacter)?.variants.get(pose)?.still);
-}
+  return setImage(portrait, catalog.characters.get(titleCharacter)?.variants.get(pose)?.still);
+}));
 setImage($('hud'), media('hud-dialogue', images));
 initTitleNavigation(document.querySelector('.title-menu'));
 for (const [id, role] of [
@@ -743,6 +753,7 @@ function showTitle() {
   tavernReply?.hide();
   refreshSettings();
   $('new-game').focus();
+  void openingMedia?.offer();
 }
 
 function waitForFirstTavernReply() {
@@ -961,6 +972,24 @@ useButton('new-game', fullscreenTavern ? continueTavernStory : startNewStory);
 useButton('continue', () => fullscreenTavern ? showTavernArchive() : openDialog($('continue-dialog')));
 useButton('title-reader', () => showTavernReader());
 useButton('story-reader', () => showTavernReader($('system-dialog')));
+const openingMediaDialog = $('opening-media-dialog');
+const openingMedia = inTavern && usesHostedMedia() ? mountOpeningMediaDialog({
+  dialog: openingMediaDialog,
+  pack: openingMediaPack,
+  cache: openingMediaCache,
+  storage: () => localStorage,
+  canOffer: () => fullscreenTavern && !mount.hasAttribute('data-vn-loading') && gameVisible && !title.hidden &&
+    !currentDialog() && !tavernStarted && !waitingForReply,
+  open: parent => openDialog(openingMediaDialog, parent),
+  close: () => returnFromDialog(openingMediaDialog),
+}) : null;
+if (openingMedia) {
+  $('title-opening-media').hidden = $('story-opening-media').hidden = false;
+  useButton('title-opening-media', () => openingMedia.show());
+  useButton('story-opening-media', () => openingMedia.show($('system-dialog')));
+  addEventListener('signal-vn-ready', () => { void openingMedia.offer(); }, { once: true });
+  addEventListener('pagehide', () => openingMedia.abort(), { once: true });
+}
 useButton('continue-load', () => showArchive('load'));
 useButton('continue-quick', () => showArchive('quick'));
 useButton('title-extra', () => openDialog(floorGallery ? libraryDialog : $('extra-menu-dialog')));

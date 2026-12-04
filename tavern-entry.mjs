@@ -1,5 +1,6 @@
 import { assetUrl, hasMediaBase, loadHostedMediaMap, setMediaBase, usesHostedMedia } from './game/asset-url.mjs';
 import { styleMedia, styleSheets } from './game/style-resources.mjs';
+import { fetchMedia, resolveCachedMedia } from './game/media-access.mjs';
 import { resolveTavernMediaBase } from './tavern/media-base.mjs';
 
 const mount = document.querySelector('[data-signal-vn]');
@@ -14,7 +15,7 @@ function loadStyleMedia() {
 
   for (const name of styleMedia) {
     // A cross-origin stylesheet uses its own origin as the referrer for CSS images.
-    fetch(assetUrl('/assets/local/' + name), { signal: lifetime.signal, mode: 'cors' })
+    fetchMedia(assetUrl('/assets/local/' + name), { signal: lifetime.signal, mode: 'cors' })
       .then(response => response.ok ? response.blob() : null)
       .then(blob => {
         if (!blob || lifetime.signal.aborted) return;
@@ -67,7 +68,9 @@ async function launch() {
     if (hasMediaBase()) {
       loadStyleMedia();
       const fontUrl = assetUrl('/assets/local/hud-source-font.otf');
-      document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(fontUrl) + ')'));
+      const local = await resolveCachedMedia(fontUrl);
+      if (local) addEventListener('pagehide', local.release, { once: true });
+      document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(local?.url ?? fontUrl) + ')'));
     }
   })();
   const css = styleSheets.map(file => new Promise((resolve, reject) => {
@@ -94,6 +97,7 @@ async function launch() {
   await waitForTitleArt(title);
   loading?.remove();
   delete mount.dataset.vnLoading;
+  dispatchEvent(new Event('signal-vn-ready'));
 }
 
 if (mount && !mount.dataset.vnStarted) {

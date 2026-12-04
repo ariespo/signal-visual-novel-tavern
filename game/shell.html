@@ -2,6 +2,7 @@
     <section id="title" class="screen title-screen" aria-labelledby="game-title">
       <img id="title-art" class="full-image" alt="" hidden>
       <button id="enable-sound" class="enable-sound" type="button" hidden>开启声音</button>
+      <button id="title-opening-media" type="button" aria-haspopup="dialog" hidden>素材管理</button>
       <div class="title-content">
         <div id="title-cast" aria-hidden="true" hidden>
           <img data-title-character="kurisu" data-pose="c-lab-coat" alt="" draggable="false" hidden>
@@ -86,10 +87,24 @@
       <button id="quick-load" type="button" disabled>快速读档</button>
       <button id="history" type="button" aria-haspopup="dialog">历史</button>
       <button id="story-reader" type="button" aria-haspopup="dialog" hidden>阅读模式</button>
+      <button id="story-opening-media" type="button" aria-haspopup="dialog" hidden>素材管理</button>
       <button id="story-settings" type="button" aria-haspopup="dialog">设置</button>
       <button id="story-fullscreen" type="button">切换全屏</button>
       <button id="story-help" type="button" aria-haspopup="dialog">帮助</button>
       <button id="back-title" type="button">返回标题</button>
+    </div>
+  </dialog>
+
+  <dialog id="opening-media-dialog" aria-labelledby="opening-media-heading" aria-describedby="opening-media-detail">
+    <div class="dialog-heading"><h2 id="opening-media-heading">开场素材包</h2></div>
+    <p id="opening-media-detail">下载开场的场景、音乐、音效和动态立绘。游玩时会优先读取本地素材，其余内容照常联网加载。</p>
+    <p id="opening-media-status" role="status" aria-atomic="true"></p>
+    <progress id="opening-media-progress" aria-label="素材下载进度" hidden></progress>
+    <div class="dialog-actions">
+      <button id="opening-media-download" type="button" disabled>下载开场素材</button>
+      <button id="opening-media-pause" type="button" hidden>暂停下载</button>
+      <button id="opening-media-clear" type="button" hidden>清除本地素材</button>
+      <button id="opening-media-close" type="button" autofocus>返回</button>
     </div>
   </dialog>
 
