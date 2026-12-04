@@ -1,4 +1,4 @@
-const release = 'v0.7.30';
+const release = 'v0.7.31';
 const mode = new URL(import.meta.url).searchParams.get('mode');
 const entry = mode === 'floor' ? 'tavern-entry.mjs' : 'tavern/fullscreen.mjs';
 
