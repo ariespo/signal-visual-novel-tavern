@@ -1,8 +1,12 @@
+import { hostedTavernMediaBase } from '../game/asset-url.mjs';
+
 export const defaultTavernMediaBase = 'http://127.0.0.1:47842/';
 const editorMediaBase = 'http://127.0.0.1:47843/';
+const publishedMediaBase = import.meta.url.startsWith('https:') ? hostedTavernMediaBase : null;
 
-export async function resolveTavernMediaBase(configured, request = fetch) {
+export async function resolveTavernMediaBase(configured, request = fetch, hosted = publishedMediaBase) {
   if (configured !== defaultTavernMediaBase) return configured;
+  if (hosted) return hosted;
 
   async function supportsEditor(base) {
     try {

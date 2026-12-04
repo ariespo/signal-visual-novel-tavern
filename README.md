@@ -1,6 +1,6 @@
 # 命运石之门：非决定论的恋爱函数
 
-在 SillyTavern 或 TauriTavern 播放角色卡的视觉小说格式输出。发布仓库提供前端代码，原版媒体由用户现有的本地资源服务加载。如果媒体不可用，仍可播放文字和旁白。
+在 SillyTavern 或 TauriTavern 播放角色卡的视觉小说格式输出。线上脚本通过 HTTPS 素材站加载场景、立绘、动画、字体和音频。如果媒体不可用，仍可播放文字和旁白。
 
 ## 角色脚本 · 舞台模式
 
@@ -47,6 +47,18 @@
 ## 发布更新
 
 GitHub Pages 从 `main` 根目录发布 [loader.js](loader.js)。发布时先把新版提交和新 Git 标签推送到 GitHub，确认 jsDelivr 能读取该标签的入口，然后把 `loader.js` 的 `release` 更新为新标签并推送到 `main`。舞台模式和楼层模式会一起切换版本。需要回退时，把 `release` 改回上一个已发布的标签并推送。Pages 部署和浏览器缓存更新可能需要几分钟。
+
+## 发布媒体
+
+在 Windows 上启动下节描述的本机资源服务。用 [媒体导出工具](tools/export-hosted-media.py) 导出当前清单引用的场景、音频、角色和现有动画图集。给每次媒体发布使用一个新的版本目录，例如 `r2`。
+
+```powershell
+python -B tools/export-hosted-media.py 'I:/signal-visual-novel/assets' 'I:/signal-vn-work/online-media-r2' --version r2
+```
+
+`inventory.json` 列出各分片。将 `core` 的 `.nojekyll` 和 `r2/` 发布到 `signal-visual-novel-media` 的项目 Pages，其余分片发布到对应后缀的项目 Pages，例如 `signal-visual-novel-media-characters`。若新旧版本累计超过单站点容量，用 `--prefix` 指定一组新站点以保留回退能力。确认线上媒体索引、资源清单、动画清单和图集都能读取，再更新 [`hostedTavernMediaBase`](game/asset-url.mjs) 并走上面的脚本发布流程。
+
+线上播放器使用已生成的动作图集。素材站缺少某个表情和动作组合时，播放器会尝试其他画质或显示静态立绘。现场生成新组合使用本地预览。
 
 ## 本机媒体
 

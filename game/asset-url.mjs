@@ -1,7 +1,8 @@
+export const hostedTavernMediaBase = 'https://ariespo.github.io/signal-visual-novel-media/r1/';
 let base = null;
+let hostedRoutes = null;
 
-export function setMediaBase(value) {
-  if (!value) return;
+function parseBase(value) {
   const url = new URL(value);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
@@ -9,12 +10,62 @@ export function setMediaBase(value) {
     throw new Error('媒体地址须使用 HTTPS 或本机 HTTP');
   }
   if (!url.pathname.endsWith('/')) url.pathname += '/';
-  base = url;
+  return url;
+}
+
+export function setMediaBase(value) {
+  if (!value) return;
+  base = parseBase(value);
+  hostedRoutes = null;
+}
+
+export function usesHostedMedia() {
+  return base?.href === hostedTavernMediaBase;
+}
+
+export async function loadHostedMediaMap(request = fetch) {
+  if (!usesHostedMedia()) return false;
+  const selectedBase = base;
+  try {
+    const response = await request(new URL('media-map.json', selectedBase), { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) return false;
+    const { version, parts, files, portraits } = await response.json();
+    if (version !== 1 || !Array.isArray(parts) || !files || typeof files !== 'object' ||
+        !portraits || typeof portraits !== 'object' || base !== selectedBase) return false;
+    const partBases = parts.map(parseBase);
+    if (partBases.some(part => part.protocol !== 'https:')) return false;
+    hostedRoutes = { parts: partBases, files, portraits };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hostedFile(pathname, search = '', hash = '') {
+  const part = hostedRoutes?.files[decodeURIComponent(pathname)];
+  const target = Number.isInteger(part) ? hostedRoutes.parts[part] : base;
+  return new URL(pathname.slice(1) + search + hash, target ?? base).href;
 }
 
 export function assetUrl(path) {
   if (!base) return 'data:,';
-  return new URL(path.slice(1), base).href;
+  const url = new URL(path.slice(1), base);
+  if (!usesHostedMedia() || url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return url.href;
+  const pathname = url.pathname.slice(base.pathname.length - 1);
+  if (pathname === '/portrait-performance') {
+    if (!url.search) return hostedFile('/portrait-capabilities.json');
+    const params = url.searchParams;
+    if (params.size === 1 && params.get('detail') === 'close') return hostedFile('/portrait-detail-capabilities.json');
+    const cue = ['character', 'variant', 'expression', 'action', 'detail'].map(field => params.get(field) ?? '');
+    const manifest = hostedRoutes?.portraits[JSON.stringify(cue)];
+    return typeof manifest === 'string' && /^\/manifests\/(?:basic|detail)\/[a-z0-9-]+\.json$/.test(manifest)
+      ? hostedFile(manifest) : 'data:application/json,null';
+  }
+  try {
+    return hostedFile(pathname, url.search, url.hash);
+  } catch {
+    return url.href;
+  }
 }
 
 export function hasMediaBase() {

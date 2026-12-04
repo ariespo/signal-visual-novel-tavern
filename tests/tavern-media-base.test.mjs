@@ -28,3 +28,11 @@ test('does not probe when a custom source was specified', async () => {
   const source = 'https://media.example.test/preview/';
   assert.equal(await resolveTavernMediaBase(source, () => assert.fail('Unexpected probe')), source);
 });
+
+test('published players select the hosted source for the old card default with no loopback probes', async () => {
+  const hosted = 'https://media.example.test/r1/';
+  const fetch = () => assert.fail('Unexpected probe');
+  assert.equal(await resolveTavernMediaBase(defaultTavernMediaBase, fetch, hosted), hosted);
+  assert.equal(await resolveTavernMediaBase(alternate, fetch, hosted), alternate);
+  assert.equal(await resolveTavernMediaBase(undefined, fetch, hosted), undefined);
+});

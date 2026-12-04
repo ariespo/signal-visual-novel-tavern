@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { assetUrl, hostedTavernMediaBase, loadHostedMediaMap, setMediaBase } from '../game/asset-url.mjs';
+
+test('routes published files and static portrait responses through the media index', async () => {
+  const part = 'https://media.example.test/shard/r1/';
+  const portrait = '/manifests/detail/performance-kurisu-a-default-nod-motion-v2.json';
+  const basicPortrait = '/manifests/basic/performance-mayuri-b-default-still.json';
+  const file = '/assets/imported/characters/红 莉栖.webp';
+  const query = '/portrait-performance?detail=motion&variant=a&character=kurisu&action=nod';
+  setMediaBase(hostedTavernMediaBase);
+  assert.equal(await loadHostedMediaMap(async url => {
+    assert.equal(url.href, hostedTavernMediaBase + 'media-map.json');
+    return Response.json({
+      version: 1, parts: [part], files: { [file]: 0, [portrait]: 0 },
+      portraits: {
+        '["kurisu","a","","nod","motion"]': portrait,
+        '["mayuri","b","","",""]': basicPortrait,
+      },
+    });
+  }), true);
+  const encoded = '/assets/imported/characters/%E7%BA%A2%20%E8%8E%89%E6%A0%96.webp';
+  assert.equal(assetUrl(encoded + '?v=1'), part + encoded.slice(1) + '?v=1');
+  assert.equal(assetUrl('/assets/local/hud-source-font.otf'), hostedTavernMediaBase + 'assets/local/hud-source-font.otf');
+  assert.equal(assetUrl('/portrait-performance'), hostedTavernMediaBase + 'portrait-capabilities.json');
+  assert.equal(assetUrl('/portrait-performance?detail=close'), hostedTavernMediaBase + 'portrait-detail-capabilities.json');
+  assert.equal(assetUrl(query), part + portrait.slice(1));
+  assert.equal(assetUrl('/portrait-performance?character=mayuri&variant=b'), hostedTavernMediaBase + basicPortrait.slice(1));
+  assert.equal(await (await fetch(assetUrl(query.replace('kurisu', 'mayuri')))).json(), null);
+
+  setMediaBase('http://127.0.0.1:47843/');
+  assert.equal(assetUrl(query), 'http://127.0.0.1:47843' + query);
+});
+
+test('keeps core media usable when its hosted index cannot be fetched or has the wrong version', async () => {
+  setMediaBase(hostedTavernMediaBase);
+  assert.equal(await loadHostedMediaMap(async () => Response.json({ version: 2 })), false);
+  assert.equal(await loadHostedMediaMap(async () => { throw new Error('connection lost'); }), false);
+  assert.equal(assetUrl('/assets.json'), hostedTavernMediaBase + 'assets.json');
+  assert.equal(assetUrl('/portrait-performance?character=kurisu'), 'data:application/json,null');
+});

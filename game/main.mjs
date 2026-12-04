@@ -24,7 +24,7 @@ import { floorMusicNameCatalog } from './floor-music.mjs';
 import { resolveFloorSceneImage } from './floor-scenes.mjs';
 import { createBackgroundTransition } from './background-transition.mjs';
 import { createStoryMusic } from './music-transition.mjs';
-import { assetUrl, hasMediaBase } from './asset-url.mjs';
+import { assetUrl, hasMediaBase, usesHostedMedia } from './asset-url.mjs';
 import { findPlayableTavernFloor, isTavernFloor, readLatestTavernStatData, readTavernFloor, readTavernState } from './tavern-floor.mjs';
 import { createRouteWorldbookSync } from './tavern-route-worldbook.mjs';
 import { createTavernReply } from './tavern-reply.mjs';
@@ -133,7 +133,7 @@ const playPortraitMotion = () => !settings.reduceMotion && !reducedMotion.matche
 async function jsonOr(url, fallback) {
   if (!hasMediaBase()) return fallback;
   try {
-    const response = await fetch(assetUrl(url), { signal: AbortSignal.timeout(2500) });
+    const response = await fetch(assetUrl(url), { signal: AbortSignal.timeout(usesHostedMedia() ? 15000 : 2500) });
     return (response.ok ? await response.json() : null) ?? fallback;
   } catch {
     return fallback;

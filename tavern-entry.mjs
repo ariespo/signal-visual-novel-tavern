@@ -1,4 +1,4 @@
-import { assetUrl, hasMediaBase, setMediaBase } from './game/asset-url.mjs';
+import { assetUrl, hasMediaBase, loadHostedMediaMap, setMediaBase, usesHostedMedia } from './game/asset-url.mjs';
 import { styleMedia, styleSheets } from './game/style-resources.mjs';
 import { resolveTavernMediaBase } from './tavern/media-base.mjs';
 
@@ -33,7 +33,7 @@ async function decodeTitleImage(image) {
   let timeout;
   const decoded = await Promise.race([
     image.decode().then(() => true, () => false),
-    new Promise(resolve => { timeout = setTimeout(() => resolve(false), 2500); }),
+    new Promise(resolve => { timeout = setTimeout(() => resolve(false), usesHostedMedia() ? 10000 : 2500); }),
   ]);
   clearTimeout(timeout);
   if (!decoded) {
@@ -61,7 +61,15 @@ async function waitForTitleArt(title) {
 
 async function launch() {
   const { vnMode, vnMediaBase } = mount.dataset;
-  setMediaBase(vnMode === 'fullscreen' ? vnMediaBase : await resolveTavernMediaBase(vnMediaBase));
+  const media = (async () => {
+    setMediaBase(vnMode === 'fullscreen' ? vnMediaBase : await resolveTavernMediaBase(vnMediaBase));
+    await loadHostedMediaMap();
+    if (hasMediaBase()) {
+      loadStyleMedia();
+      const fontUrl = assetUrl('/assets/local/hud-source-font.otf');
+      document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(fontUrl) + ')'));
+    }
+  })();
   const css = styleSheets.map(file => new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
@@ -74,12 +82,7 @@ async function launch() {
     if (!response.ok) throw new Error('界面加载失败');
     return response.text();
   });
-  if (hasMediaBase()) {
-    loadStyleMedia();
-    const fontUrl = assetUrl('/assets/local/hud-source-font.otf');
-    document.fonts.add(new FontFace('Original Dialogue SC', 'url(' + JSON.stringify(fontUrl) + ')'));
-  }
-  const [markup] = await Promise.all([shell, ...css]);
+  const [markup] = await Promise.all([shell, media, ...css]);
   const template = document.createElement('template');
   template.innerHTML = markup;
   const loading = mount.querySelector(':scope > [role="status"]');
