@@ -176,11 +176,11 @@ export function createStage(root, catalog, { emote } = {}) {
     }
   }
 
-  function prepareComposition(character, variant, expression, action, detail = '', preparing = false) {
+  function prepareComposition(character, variant, expression, action, detail = '', preparing = false, motionQualities) {
     const route = [character, variant, expression, action];
-    const key = JSON.stringify([...route, detail]);
+    const key = JSON.stringify([...route, detail, motionQualities]);
     (preparing ? preparedRequests : onStageRequests).add(key);
-    const qualities = action ? portraitMotionDetails(catalog, detail)
+    const qualities = action ? (motionQualities ?? portraitMotionDetails(catalog, detail))
       : detail === 'tight' ? ['tight', 'close', ''] : detail ? ['close', ''] : [''];
     for (const quality of qualities) {
       const entry = catalog.findPerformance(...route, quality);
@@ -202,7 +202,7 @@ export function createStage(root, catalog, { emote } = {}) {
         if (performance === undefined) return;
         const onStage = onStageRequests.has(key);
         if (!onStage && !preparedRequests.has(key)) return;
-        if (!performance) prepareComposition(...route, detail, !onStage);
+        if (!performance) prepareComposition(...route, detail, !onStage, motionQualities);
         else if (!action || !onStage) primePerformance(performance, action);
         if (onStage && latestRender) render(...latestRender);
         else trimAtlasCache();
@@ -211,15 +211,23 @@ export function createStage(root, catalog, { emote } = {}) {
     }
   }
 
+  function stageFrame(directions, motion) {
+    const view = root.ownerDocument.defaultView;
+    const mobileStagePixels = view?.matchMedia?.('(pointer: coarse)').matches
+      ? root.clientHeight * view.devicePixelRatio : 0;
+    return resolveStageFrame(directions, catalog, { motion, mobileStagePixels });
+  }
+
   function prepare(directions, { motion = true } = {}) {
     preparedRequests.clear();
-    const { actors } = resolveStageFrame(directions, catalog, { motion });
+    const { actors } = stageFrame(directions, motion);
     for (const actor of actors) {
       prepareComposition(actor.character, actor.variant, actor.expression, '', actor.detail, true);
     }
     for (const actor of actors) {
       if (motion && actor.performanceActionId && !livePortraitAvailable(actor)) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail, true);
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId,
+          actor.motionDetail, true, actor.motionQualities);
       }
     }
     trimAtlasCache();
@@ -526,7 +534,7 @@ export function createStage(root, catalog, { emote } = {}) {
     enabled = animate;
     voice = speech;
     textSpeech = text;
-    const frame = resolveStageFrame(directions, catalog, { motion: animate });
+    const frame = stageFrame(directions, animate);
     const present = new Set(frame.actors.map(({ id }) => id));
 
     for (const [id, sprite] of sprites) {
@@ -587,7 +595,8 @@ export function createStage(root, catalog, { emote } = {}) {
         sprite.key = '';
         stopAction(sprite);
       }
-      if (sprite.playback?.index != null && sprite.performanceAction?.crop && actor.motionDetail !== 'tight') {
+      if (sprite.playback?.index != null && (sprite.performanceAction?.crop && actor.motionDetail !== 'tight' ||
+          actor.motionQualities && !actor.motionQualities.includes(sprite.performanceAction.detail))) {
         sprite.performanceStopped = true;
         clearPerformance(sprite);
       }
@@ -633,7 +642,8 @@ export function createStage(root, catalog, { emote } = {}) {
         continue;
       }
       if (enabled && actor.performanceActionId) {
-        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId, actor.motionDetail);
+        prepareComposition(actor.character, actor.variant, actor.expression, actor.performanceActionId,
+          actor.motionDetail, false, actor.motionQualities);
       }
       let performanceAction = actor.performanceAction;
       if (performanceKey != null) {
@@ -644,9 +654,11 @@ export function createStage(root, catalog, { emote } = {}) {
           sprite.performanceStopped = true;
           clearPerformance(sprite);
         } else if (sprite.performanceActionId) {
-          prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.motionDetail);
+          prepareComposition(actor.character, actor.variant, actor.expression, sprite.performanceActionId,
+            actor.motionDetail, false, actor.motionQualities);
           performanceAction = selectPortraitMotion(
-            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId, actor.motionDetail,
+            catalog, actor.character, actor.variant, actor.expression, sprite.performanceActionId,
+            actor.motionDetail, actor.motionQualities,
           );
         }
       }

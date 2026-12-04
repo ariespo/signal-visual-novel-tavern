@@ -1,4 +1,4 @@
-import { assetUrl } from './asset-url.mjs';
+import { assetUrl, usesHostedMedia } from './asset-url.mjs';
 import { fetchMedia } from './media-access.mjs';
 
 export function portraitMediaOptions(portraitSupply, detailSupply) {
@@ -6,6 +6,7 @@ export function portraitMediaOptions(portraitSupply, detailSupply) {
     detailAvailable: detailSupply.available === true,
     tightDetailAvailable: detailSupply.tight === true,
     motionDetailAvailable: detailSupply.motion === true,
+    sharpMotionAvailable: usesHostedMedia() || detailSupply.sharpMotion === true,
     loadPerformance: portraitSupply.available || detailSupply.available ? async (character, variant, expression, action, detail) => {
       if (!(detail ? detailSupply.available : portraitSupply.available)) return null;
       const query = new URLSearchParams({ character, variant, expression, action });

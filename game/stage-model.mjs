@@ -53,18 +53,21 @@ const detailPerformance = /^\/assets\/portrait-detail\/performance-[a-z0-9-]+\.w
 const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 4096;
 const tightSize = 7168;
 const tightHeight = 2560;
+const sharpMotionSize = 5376;
 
 function normalizePerformance(entry, assetUrl) {
   if (!entry) return null;
   const { character, variant, expression, action, detail = '', width, height, durationMs, frames, loopStartFrame, loopEndFrame, crop, frameRate = 15 } = entry;
-  const compactMotion = detail === 'motion' || detail === 'tight-motion';
+  const compactMotion = ['motion', 'tight-motion', 'sharp-motion'].includes(detail);
   if (![character, variant, expression, action].every(value => typeof value === 'string') ||
       !character || !variant || !Number.isInteger(durationMs) || (action ? durationMs <= 0 : durationMs !== 0) ||
       !dimension(width) || !dimension(height) || !Array.isArray(frames) || !frames.length ||
       (!action && (frames.length !== 1 || compactMotion)) ||
       (!compactMotion && !['', 'close', 'tight'].includes(detail)) ||
       frameRate !== (compactMotion ? 30 : 15)) return null;
-  const cropSize = detail === 'tight' ? tightSize : detail === 'tight-motion' ? tightSize / 2 : 0;
+  const cropSize = detail === 'tight' ? tightSize : detail === 'tight-motion' ? tightSize / 2
+    : detail === 'sharp-motion' ? sharpMotionSize : 0;
+  if (detail === 'sharp-motion' && (width !== 3072 || height !== 1920)) return null;
   if (cropSize
     ? crop?.size !== cropSize || crop.top !== 0 || !Number.isInteger(crop.left) || crop.left * 2 + width !== crop.size
     : Boolean(crop)) return null;
@@ -95,7 +98,7 @@ function normalizePerformance(entry, assetUrl) {
 
 export function createStageCatalog({
   local = [], characters = [], effects = [], bundledEffects = [], performances = [], loadPerformance,
-  detailAvailable = false, tightDetailAvailable = false, motionDetailAvailable = false,
+  detailAvailable = false, tightDetailAvailable = false, motionDetailAvailable = false, sharpMotionAvailable = false,
 } = {}) {
   const getLocal = (name) => local.includes(name) ? assetUrl('/assets/local/' + name) : '';
   const detailPortrait = (character, variant, state) => getLocal(`close-${character}-${variant}-${state}.webp`);
@@ -113,7 +116,8 @@ export function createStageCatalog({
   function canLoadPerformance(character, variant, expression, action, detail = '') {
     const model = groups.get(character)?.variants.get(variant);
     return Boolean((!detail || (detail === 'close' && detailAvailable) || (detail === 'tight' && tightDetailAvailable) ||
-      (action && motionDetailAvailable && (detail === 'motion' || detail === 'tight-motion'))) &&
+      (action && motionDetailAvailable && (detail === 'motion' || detail === 'tight-motion')) ||
+      (action && sharpMotionAvailable && detail === 'sharp-motion')) &&
       loadPerformance && model?.installed &&
       (!expression || model.actions.get(expression)?.staticState) &&
       (!action || (model.actions.has(action) && !model.actions.get(action).staticState)));
@@ -214,7 +218,8 @@ export function createStageCatalog({
       return canLoadPerformance(...cue) && requests.get(key) !== null && !coolingDown(key);
     },
     performanceRetryIn: (...cue) => Math.max(0, (retryAfter.get(performanceKey(...cue)) ?? 0) - Date.now()),
-    hasPerformances: recorded.size > 0 || Boolean(loadPerformance), detailAvailable, tightDetailAvailable, motionDetailAvailable,
+    hasPerformances: recorded.size > 0 || Boolean(loadPerformance),
+    detailAvailable, tightDetailAvailable, motionDetailAvailable, sharpMotionAvailable,
     nativeFace: createNativeFaceCatalog(local),
   };
 }
@@ -234,21 +239,32 @@ export function selectPortraitPerformance(catalog, character, variant, expressio
     lowerPortraitDetail(detail), minimumDetail);
 }
 
-export function portraitMotionDetails(catalog, detail) {
+export function portraitMotionDetails(catalog, detail, portraitPixels = 0) {
+  if (portraitPixels) {
+    // Compare full-portrait coordinates so cropped and uncropped sources use the same scale.
+    const acceptable = 1.2;
+    const qualities = [];
+    if (detail === 'tight') {
+      if (catalog.motionDetailAvailable && portraitPixels <= tightSize / 2 * acceptable) qualities.push('tight-motion');
+      if (catalog.sharpMotionAvailable && portraitPixels <= sharpMotionSize * acceptable) qualities.push('sharp-motion');
+    }
+    if (portraitPixels <= 2304 * acceptable) qualities.push('close');
+    return qualities;
+  }
   const legacy = detail === 'tight' ? ['close', 'tight', ''] : detail ? ['close', ''] : [''];
   if (!catalog.motionDetailAvailable) return legacy;
   return detail === 'tight' ? ['tight-motion', 'motion', ...legacy] : ['motion', ...legacy];
 }
 
-export function selectPortraitMotion(catalog, character, variant, expression, action, detail) {
-  for (const quality of portraitMotionDetails(catalog, detail)) {
+export function selectPortraitMotion(catalog, character, variant, expression, action, detail, qualities) {
+  for (const quality of qualities ?? portraitMotionDetails(catalog, detail)) {
     const performance = catalog.findPerformance(character, variant, expression, action, quality);
     if (performance) return performance;
   }
   return null;
 }
 
-export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
+export function resolveStageFrame(directions, catalog, { motion = true, mobileStagePixels = 0 } = {}) {
   const resolvedActors = [];
   const closeActors = [];
   const taken = new Set();
@@ -290,24 +306,26 @@ export function resolveStageFrame(directions, catalog, { motion = true } = {}) {
     const detail = tight ? 'tight' : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
     // Keep group gestures in the compact full-portrait tier while their stills use the close crop.
     const motionDetail = tight && closeActors.length > 2 ? 'close' : detail;
+    const portraitPixels = actor.halfBody ? mobileStagePixels * .93 * portrait.scale : 0;
+    const motionQualities = portraitPixels ? portraitMotionDetails(catalog, motionDetail, portraitPixels) : undefined;
     const route = [character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
     const performanceAction = motion && gesture
-      ? selectPortraitMotion(catalog, ...route, gesture.id, motionDetail) : null;
+      ? selectPortraitMotion(catalog, ...route, gesture.id, motionDetail, motionQualities) : null;
     const detailStill = highDetail && catalog.detailPortrait(character, variant.id, stillState?.id ?? 'still');
     // Imported timeline and selector previews are rendered at 448 px for the catalog.
     const fallbackStill = highDetail && stillState?.preview ? variant.still : stillState?.src || variant.still;
     // A plain motion owns the whole portrait. Keep an authored expression when a composition is absent.
-    const pending = !performanceAction && gesture && portraitMotionDetails(catalog, motionDetail)
+    const pending = !performanceAction && gesture && (motionQualities ?? portraitMotionDetails(catalog, motionDetail))
       .some(quality => catalog.awaitingPerformance(...route, gesture.id, quality));
-    let playing = motion && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
+    let playing = motion && !portraitPixels && !performanceAction && !pending && !(stillState && catalog.hasPerformances) ? gesture : null;
     if (playing && highDetail) {
       const detailAction = catalog.detailPortrait(character, variant.id, playing.id);
       if (performanceStill?.detail || (playing.preview && !detailAction)) playing = null;
       else if (detailAction) playing = { ...playing, src: detailAction, video: false, nativeCrop: false };
     }
     return {
-      ...portrait, detail, motionDetail, still: detailStill || fallbackStill, detailedStill: Boolean(detailStill),
+      ...portrait, detail, motionDetail, motionQualities, still: detailStill || fallbackStill, detailedStill: Boolean(detailStill),
       expressionStill: stillState?.src, neutralStill: variant.still,
       performanceStill, performanceAction, pendingPerformanceAction: Boolean(pending), action: playing,
       face: stillState || detail ? null : catalog.nativeFace(character, variant.id),

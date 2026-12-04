@@ -169,21 +169,41 @@ test('keeps full-detail stills and binds compact 30 fps motion independently', a
   });
   const still = asset('tight', { size: 7168, left: 1536, top: 0 }, 4096, 2560);
   const compact = asset('tight-motion', { size: 3584, left: 768, top: 0 }, 2048, 1280, action);
+  const sharp = asset('sharp-motion', { size: 5376, left: 1152, top: 0 }, 3072, 1920, action);
+  const fullBody = asset('motion', undefined, 1536, 1536, action);
+  const entries = new Map([still, compact, sharp, fullBody].map(entry => [entry.detail, entry]));
   const catalog = createStageCatalog({
     characters: [{ id: character, variants: [{ id: variant, still: `${character}/${variant}/still.webp`, actions: [
       { id: expression, src: `${character}/${variant}/${expression}.webp`, durationMs: 0 },
       { id: action, src: `${character}/${variant}/${action}.webp`, durationMs: 67 },
     ] }] }],
-    detailAvailable: true, tightDetailAvailable: true, motionDetailAvailable: true,
-    loadPerformance: (char, outfit, mood, gesture) => gesture ? compact : still,
+    detailAvailable: true, tightDetailAvailable: true, motionDetailAvailable: true, sharpMotionAvailable: true,
+    loadPerformance: (_character, _variant, _expression, _action, quality) => entries.get(quality),
   });
   assert.equal(catalog.requestPerformance(character, variant, expression, '', 'tight-motion'), null);
   assert.ok(await catalog.requestPerformance(character, variant, expression, '', 'tight'));
   assert.ok(await catalog.requestPerformance(character, variant, expression, action, 'tight-motion'));
-  const [portrait] = resolveStageFrame({ actors: [{
+  assert.ok(await catalog.requestPerformance(character, variant, expression, action, 'motion'));
+  const directions = { actors: [{
     id: character, character, variant, expression, action, halfBody: true, scale: 3.1,
-  }] }, catalog).actors;
+  }] };
+  const [portrait] = resolveStageFrame(directions, catalog).actors;
   assert.equal(portrait.performanceStill.width, 4096);
   assert.equal(portrait.performanceAction.width, 2048);
   assert.equal(portrait.performanceAction.frameRate, 30);
+  const [small] = resolveStageFrame(directions, catalog, { mobileStagePixels: 650 }).actors;
+  assert.equal(small.performanceAction.detail, 'tight-motion');
+  const [waiting] = resolveStageFrame(directions, catalog, { mobileStagePixels: 996 }).actors;
+  assert.equal(waiting.performanceAction, null);
+  assert.equal(waiting.pendingPerformanceAction, true);
+  assert.equal(waiting.performanceStill.detail, 'tight');
+  assert.ok(await catalog.requestPerformance(character, variant, expression, action, 'sharp-motion'));
+  const [large] = resolveStageFrame(directions, catalog, { mobileStagePixels: 996 }).actors;
+  assert.equal(large.performanceAction.width, 3072);
+  assert.equal(large.performanceAction.frameRate, 30);
+  const [oversized] = resolveStageFrame(directions, catalog, { mobileStagePixels: 1200 }).actors;
+  assert.equal(oversized.performanceAction, null);
+  assert.equal(oversized.pendingPerformanceAction, false);
+  assert.equal(oversized.action, null);
+  assert.equal(oversized.performanceStill.width, 4096);
 });

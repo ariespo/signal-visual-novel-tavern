@@ -2,7 +2,7 @@ const legacyFrameRate = 15;
 const maxPlaybackDelay = 5000;
 
 function isCompactMotion(entry) {
-  return entry.detail === 'motion' || entry.detail === 'tight-motion';
+  return entry.detail === 'motion' || entry.detail === 'tight-motion' || entry.detail === 'sharp-motion';
 }
 
 function frameRate(entry) {

@@ -47,3 +47,13 @@ test('uses the published image sites even when the media map cannot load', async
     'https://ariespo.github.io/signal-visual-novel-media-effects/r1/assets/imported/effects/video/ct01a.webm');
   assert.equal(assetUrl('/portrait-performance?character=kurisu'), 'data:application/json,null');
 });
+
+test('resolves published sharp motion without replacing the cached r1 index', () => {
+  setMediaBase(hostedTavernMediaBase);
+  const query = '/portrait-performance?character=kurisu&variant=c-lab-coat&expression=timeline-022&action=timeline-056&detail=sharp-motion';
+  const site = 'https://ariespo.github.io/signal-visual-novel-media-motion-3/r1/';
+  const stem = 'performance-kurisu-c-lab-coat-timeline-022-timeline-056-sharp-motion-v1';
+  assert.equal(assetUrl(query), `${site}manifests/detail/${stem}.json`);
+  assert.equal(assetUrl(`/assets/portrait-detail/${stem}-p37.webp`), `${site}assets/portrait-detail/${stem}-p37.webp`);
+  assert.equal(assetUrl(query.replace('timeline-056', 'unknown')), 'data:application/json,null');
+});
