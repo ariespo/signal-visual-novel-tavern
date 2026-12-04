@@ -40,20 +40,21 @@ button:disabled { cursor: default; opacity: .5; }
   color: #102524;
   font-weight: 650;
 }
-#status { color: var(--muted); font-size: .9rem; }
-#status[data-error] { color: #ffb7ac; }
+#status, #scene-preview-status { color: var(--muted); font-size: .9rem; }
+#status[data-error], #scene-preview-status[data-error] { color: #ffb7ac; }
 
 #comparison { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .character { min-width: 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; }
 .character-heading { justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 9px 10px; }
 .character-heading h2 { margin: 0; font-size: .95rem; }
 .character-heading select { max-width: 100%; padding: 3px 5px; font-size: .84rem; }
+.open-preview { padding: 3px 7px; font-size: .82rem; }
 .preview {
   position: relative;
   isolation: isolate;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  background: radial-gradient(ellipse at top, #3a525a, #16232c 85%);
+  background: var(--portrait-reference-scene, radial-gradient(ellipse at top, #3a525a, #16232c 85%)) center / cover no-repeat;
 }
 .preview::after {
   position: absolute;
@@ -71,6 +72,34 @@ button:disabled { cursor: default; opacity: .5; }
 .control input { min-width: 0; width: 100%; accent-color: var(--accent); }
 .control input[type="number"] { padding: 3px 4px; text-align: end; }
 .reset { justify-self: end; padding: 3px 8px; font-size: .82rem; }
+
+.scene-preview-dialog {
+  width: min(1100px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.scene-preview-dialog::backdrop { background: #080e14cf; }
+.scene-preview-heading, .scene-preview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #141f25;
+}
+.scene-preview-heading h2 { margin: 0; font-size: 1rem; }
+.scene-preview-heading form { flex-shrink: 0; }
+.scene-preview-dialog .character { border: 0; }
+.scene-preview-dialog .open-preview, .scene-preview-dialog .character-heading h2,
+.scene-preview-dialog .preview::after { display: none; }
+.scene-preview-dialog .preview {
+  width: min(100%, max(320px, calc((100dvh - 210px) * 1.7778)));
+  margin-inline: auto;
+}
 
 @media (max-width: 540px) {
   .toolbar { align-items: flex-start; flex-direction: column; }

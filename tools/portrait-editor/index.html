@@ -11,7 +11,7 @@
   <main>
     <header class="workspace-header">
       <h1>立绘构图编辑器</h1>
-      <p>同一景别下对照各角色。比例和上移量以游戏默认构图为基准。</p>
+      <p>在<span id="reference-scene">研究所休息区 · 白天</span>对照角色。点「放大」可在场景里调整。</p>
     </header>
     <div class="toolbar">
       <div id="distances" class="distances" role="group" aria-label="景别"></div>
@@ -22,6 +22,17 @@
     </div>
     <section id="comparison" aria-label="立绘对照"></section>
   </main>
+  <dialog id="scene-preview-dialog" class="scene-preview-dialog" aria-labelledby="scene-preview-title">
+    <header class="scene-preview-heading">
+      <h2 id="scene-preview-title">场景预览</h2>
+      <form method="dialog"><button type="submit" autofocus>返回对照</button></form>
+    </header>
+    <div id="scene-preview-card"></div>
+    <div class="scene-preview-footer save-panel">
+      <span id="scene-preview-status" role="status"></span>
+      <button id="scene-preview-save" class="save" type="button" disabled>保存配置</button>
+    </div>
+  </dialog>
   <script type="module" src="./editor.mjs"></script>
 </body>
 </html>

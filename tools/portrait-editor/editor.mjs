@@ -1,5 +1,6 @@
-import { setMediaBase } from '../../game/asset-url.mjs';
-import { floorOptions } from '../../game/floor-resources.mjs';
+import { assetUrl, setMediaBase } from '../../game/asset-url.mjs';
+import { floorOptions, floorScenes } from '../../game/floor-resources.mjs';
+import { resolveFloorSceneImage } from '../../game/floor-scenes.mjs';
 import { compileFloorScript } from '../../game/floor-script.mjs';
 import { portraitDistances, portraitFramingLimits, validatePortraitFraming } from '../../game/portrait-framing.mjs';
 import { portraitMediaOptions } from '../../game/portrait-media.mjs';
@@ -8,19 +9,27 @@ import { createStage } from '../../game/stage.mjs';
 
 const comparison = document.querySelector('#comparison');
 const distances = document.querySelector('#distances');
-const saveButton = document.querySelector('#save');
-const status = document.querySelector('#status');
+const sceneLabel = document.querySelector('#reference-scene');
+const sceneDialog = document.querySelector('#scene-preview-dialog');
+const sceneTitle = document.querySelector('#scene-preview-title');
+const sceneCard = document.querySelector('#scene-preview-card');
+const saveButtons = [document.querySelector('#save'), document.querySelector('#scene-preview-save')];
+const statuses = [document.querySelector('#status'), document.querySelector('#scene-preview-status')];
 const configUrl = '/portrait-framing.json';
+const referenceScene = '研究所休息区-白天';
 const selection = new Map();
 const previews = new Map();
 const observer = new IntersectionObserver(entries => {
-  for (const { target, isIntersecting } of entries) previews.get(target)?.setVisible(isIntersecting);
+  for (const { target, isIntersecting } of entries) {
+    previews.get(target)?.setVisible(isIntersecting || Boolean(enlarged?.card.contains(target)));
+  }
 }, { rootMargin: '120px 0px' });
 
 let distance = '中';
 let previewGeneration = 0;
 let catalog, roles, draft, saved;
 let saving = false;
+let enlarged = null;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -62,10 +71,45 @@ function queuePreviewPerformance(load) {
 const dirty = () => Boolean(draft && JSON.stringify(draft) !== JSON.stringify(saved));
 
 function showStatus(message, error = false) {
-  status.textContent = message;
-  status.toggleAttribute('data-error', error);
-  saveButton.disabled = saving || !dirty();
+  for (const status of statuses) {
+    status.textContent = message;
+    status.toggleAttribute('data-error', error);
+  }
+  updateSaveButtons();
 }
+
+function updateSaveButtons() {
+  const disabled = saving || !dirty();
+  for (const button of saveButtons) button.disabled = disabled;
+}
+
+function loadReferenceScene() {
+  const source = resolveFloorSceneImage(floorScenes.get(referenceScene), role => assetUrl(`/assets/local/${role}.webp`));
+  const image = new Image();
+  image.onload = () => document.documentElement.style.setProperty('--portrait-reference-scene', `url(${JSON.stringify(source)})`);
+  image.onerror = () => { sceneLabel.textContent = '背景暂未加载'; };
+  image.src = source;
+}
+
+function enlargeCard(card, trigger, preview, role) {
+  if (sceneDialog.open) return;
+  const slot = element('div');
+  slot.style.height = `${card.offsetHeight}px`;
+  card.replaceWith(slot);
+  enlarged = { card, slot, trigger };
+  sceneTitle.textContent = `${role.label} · ${distance}景 · ${sceneLabel.textContent}`;
+  sceneCard.append(card);
+  sceneDialog.showModal();
+  previews.get(preview)?.setVisible(true);
+}
+
+sceneDialog.addEventListener('close', () => {
+  if (!enlarged) return;
+  const { card, slot, trigger } = enlarged;
+  slot.replaceWith(card);
+  enlarged = null;
+  trigger.focus({ preventScroll: true });
+});
 
 function updateAdjustment(role, patch) {
   const shots = draft.roles[role.id] ?? {};
@@ -113,9 +157,14 @@ function card(role) {
   }
   pose.value = selection.get(role.id) ?? options[0].variant;
   pose.setAttribute('aria-label', `${role.label}的服装和姿势`);
-  heading.append(element('h2', '', role.label), pose);
+  const expand = element('button', 'open-preview', '放大');
+  expand.type = 'button';
+  expand.setAttribute('aria-label', `放大${role.label}的场景预览`);
+  expand.setAttribute('aria-haspopup', 'dialog');
+  heading.append(element('h2', '', role.label), pose, expand);
 
   const preview = element('div', 'preview');
+  expand.addEventListener('click', () => enlargeCard(node, expand, preview, role));
   preview.append(element('div', 'stage-effects'));
   const fallback = element('p', 'portrait-missing', '当前媒体源缺少这张立绘');
   fallback.hidden = true;
@@ -188,7 +237,7 @@ function showDistance(next) {
   for (const preview of previews.keys()) observer.observe(preview);
 }
 
-saveButton.addEventListener('click', async () => {
+async function saveFraming() {
   if (saving || !dirty()) return;
   const snapshot = draft;
   saving = true;
@@ -205,9 +254,11 @@ saveButton.addEventListener('click', async () => {
     showStatus(error.message, true);
   } finally {
     saving = false;
-    saveButton.disabled = !dirty();
+    updateSaveButtons();
   }
-});
+}
+
+for (const button of saveButtons) button.addEventListener('click', saveFraming);
 
 addEventListener('beforeunload', event => {
   if (!dirty()) return;
@@ -217,6 +268,7 @@ addEventListener('beforeunload', event => {
 
 try {
   setMediaBase(location.origin);
+  loadReferenceScene();
   const optional = path => getJson(path).catch(() => ({}));
   const [portraitIndex, performances, supply, detail, framing] = await Promise.all([
     getJson('/assets/imported/characters/index.json'), optional('/portrait-performances.json'),
