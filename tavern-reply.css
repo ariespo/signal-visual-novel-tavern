@@ -204,7 +204,7 @@
   .story-stage > .tavern-reply { inset-inline: 4%; bottom: calc(9.75rem + .45rem); }
 }
 
-@media (max-width: 48rem) and (orientation: portrait), (max-height: 24rem) and (max-width: 48rem) {
+@media (max-width: 48rem) and (orientation: portrait) {
   .story-stage:has(> .tavern-reply:not([hidden])) { aspect-ratio: auto; padding-top: 56.25%; }
   .story-stage:has(> .tavern-reply:not([hidden])) > .stage { inset: 0 0 auto; aspect-ratio: 16 / 9; }
   .story-stage:has(> .tavern-reply:not([hidden])) .story-interface { position: relative; }
@@ -214,6 +214,14 @@
     inset: auto;
     margin: .4rem 4% max(.6rem, env(safe-area-inset-bottom));
     max-height: min(56svh, 21rem);
+  }
+  .story-stage > .tavern-reply > .choices > .env-choice { min-height: 2.75rem; }
+}
+
+@media (max-height: 26rem) and (orientation: landscape) {
+  .story-stage > .tavern-reply {
+    /* Preserve the stage height and make room for a tappable choice when the viewport is short. */
+    inset: .45rem 4% clamp(3.2rem, calc(100% - 10.5rem), 10.2rem);
   }
   .story-stage > .tavern-reply > .choices > .env-choice { min-height: 2.75rem; }
 }
