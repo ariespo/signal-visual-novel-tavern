@@ -54,7 +54,12 @@ const dialogueHud = mountSourceDialogueHud({
 const inTavern = isTavernFloor();
 const fullscreenTavern = inTavern && document.querySelector('[data-signal-vn]')?.dataset.vnMode === 'fullscreen';
 const tavernReply = fullscreenTavern && typeof window.sendSignalVnMessage === 'function'
-  ? createTavernReply({ choices, send: text => window.sendSignalVnMessage(text) }) : null;
+  ? createTavernReply({
+    choices,
+    send: text => window.sendSignalVnMessage(text),
+    recover: typeof window.recoverSignalVnMessage === 'function'
+      ? (...args) => window.recoverSignalVnMessage(...args) : undefined,
+  }) : null;
 const tavernArchive = fullscreenTavern && typeof window.branchSignalVnChat === 'function'
   ? createTavernArchive({ onSelect: confirmTavernBranch }) : null;
 const tavernReader = fullscreenTavern && typeof window.getSignalVnArchive === 'function'

@@ -17,18 +17,40 @@ class Draft extends EventTarget {
 }
 
 function fixture(overrides = {}) {
-  const state = { id: 'chat-A', textarea: new Draft(), busy: false };
+  const state = { id: 'chat-A', textarea: new Draft(), busy: false,
+    rows: [{ message_id: 0, role: 'assistant', message: '<VNPlay>已有剧情</VNPlay>' }] };
   const calls = [];
+  const addRow = (role, message, extra) => {
+    state.rows.push({ message_id: state.rows.length, role, message, extra });
+  };
+  const addUser = (message, submissionId) => addRow('user', message, { signal_vn_submission: submissionId });
+  const deleteRows = ids => {
+    state.rows = state.rows.filter(row => !ids.includes(row.message_id))
+      .map((row, message_id) => ({ ...row, message_id }));
+  };
   const controller = createHostInput({
     getChatId: () => state.id,
     getTextarea: () => state.textarea,
     isHostBusy: () => state.busy,
     onBusy: busy => calls.push(['busy', busy]),
-    append: async message => calls.push(['append', message]),
+    append: async (message, submissionId) => {
+      calls.push(['append', message]);
+      addUser(message, submissionId);
+    },
+    getLastMessageId: () => state.rows.length - 1,
+    getChatMessages: range => {
+      if (typeof range === 'number') return state.rows.slice(range, range + 1);
+      const [start, end] = range.split('-').map(Number);
+      return state.rows.slice(start, end + 1);
+    },
+    remove: async ids => {
+      calls.push(['remove', ids]);
+      deleteRows(ids);
+    },
     getGenerate: () => async () => calls.push(['generate', state.textarea.value]),
     ...overrides,
   });
-  return { ...controller, state, calls };
+  return { ...controller, state, calls, addRow, addUser, deleteRows };
 }
 
 test('sends literal text and preserves the hidden native draft and caret', async () => {
@@ -47,8 +69,10 @@ test('sends literal text and preserves the hidden native draft and caret', async
 
 test('checks generation availability before appending and handles host busy state', async () => {
   const missing = fixture({ getGenerate: () => undefined });
-  await assert.rejects(missing.send('发言'), /未开启/);
-  assert.deepEqual(missing.calls, []);
+  const failed = await missing.send('发言');
+  assert.equal(failed.failed, true);
+  assert.equal(failed.accepted, false);
+  assert.ok(missing.calls.every(([call]) => call === 'busy'));
   const host = fixture();
   host.state.busy = true;
   host.refreshBusy();
@@ -58,13 +82,15 @@ test('checks generation availability before appending and handles host busy stat
   assert.deepEqual(host.calls, [['busy', true], ['busy', false]]);
 });
 
-test('rejects an append failure and reports generation failure after acceptance', async () => {
+test('reports both append failure and generation failure for recovery', async () => {
   const missing = fixture({ append: async () => { throw new Error('write failed'); } });
-  await assert.rejects(missing.send('发言'), /write failed/);
+  const missed = await missing.send('发言');
+  assert.equal(missed.failed, true);
+  assert.equal(missed.accepted, false);
   const accepted = fixture({ getGenerate: () => async () => { throw new Error('generation failed'); } });
   const result = await accepted.send('发言');
   assert.equal(result.accepted, true);
-  assert.match(result.warning, /已写入/);
+  assert.equal(result.failed, true);
   assert.equal(accepted.state.textarea.value, '原生草稿');
   assert.equal(accepted.isBusy(), false);
 });
@@ -72,7 +98,7 @@ test('rejects an append failure and reports generation failure after acceptance'
 test('does not trigger generation after a chat change or disposal during append', async () => {
   for (const dispose of [false, true]) {
     const { promise, resolve } = Promise.withResolvers();
-    const bridge = fixture({ append: () => promise });
+    const bridge = fixture({ append: (text, id) => { bridge.addUser(text, id); return promise; } });
     const sent = bridge.send('发言');
     if (dispose) bridge.dispose();
     else {
@@ -119,12 +145,11 @@ test('locks the native editor during game generation even if its draft is empty'
 
 test('holds busy until a reply newer than the submission baseline is handed off', async () => {
   const { promise, resolve } = Promise.withResolvers();
-  let latest = 2;
   const bridge = fixture({
-    getLastMessageId: () => latest,
-    append: async () => { latest = 3; },
-    waitForReply: ({ afterMessageId }) => {
-      assert.equal(afterMessageId, 2);
+    append: async (text, id) => { bridge.addUser(text, id); },
+    waitForReply: ({ afterMessageId, readReplies }) => {
+      assert.equal(afterMessageId, 1);
+      assert.deepEqual(readReplies(), []);
       bridge.calls.push(['await-floor']);
       return promise;
     },
@@ -142,14 +167,17 @@ test('unlocks after an accepted message when the host leaves no playable reply',
   const bridge = fixture({ waitForReply: async () => false });
   const response = await bridge.send('发言');
   assert.equal(response.accepted, true);
-  assert.match(response.warning, /可播放/);
+  assert.equal(response.failed, true);
   assert.equal(bridge.isBusy(), false);
 });
 
 test('waits for an external generation started during append without touching its composer', async () => {
   let draftDuringReply;
   const bridge = fixture({
-    append: async () => { bridge.state.busy = true; },
+    append: async (text, id) => {
+      bridge.addUser(text, id);
+      bridge.state.busy = true;
+    },
     waitForReply: async () => {
       draftDuringReply = [bridge.state.textarea.value, bridge.state.textarea.readOnly];
       bridge.state.busy = false;
@@ -159,4 +187,113 @@ test('waits for an external generation started during append without touching it
   assert.deepEqual(await bridge.send('发言'), { accepted: true });
   assert.deepEqual(draftDuringReply, ['原生草稿', false]);
   assert.deepEqual(bridge.calls, [['busy', true], ['busy', false]]);
+});
+
+test('retries an unreadable reply by deleting only the failed assistant tail', async () => {
+  let tries = 0;
+  const bridge = fixture({
+    getGenerate: () => async () => bridge.addRow('assistant', ++tries === 1 ? '不是剧情' : '<VNPlay>新剧情</VNPlay>'),
+    waitForReply: async ({ readReplies }) => readReplies().some(row => row.message.startsWith('<VNPlay>')),
+  });
+  const failed = await bridge.send('行动');
+  assert.equal(failed.failed, true);
+  assert.deepEqual(bridge.calls.filter(([call]) => call === 'remove'), []);
+  assert.deepEqual(await bridge.recover(failed.failureId, 'retry'), { accepted: true });
+  assert.deepEqual(bridge.calls.filter(([call]) => call === 'remove'), [['remove', [2]]]);
+  assert.deepEqual(bridge.state.rows.map(row => row.message), ['<VNPlay>已有剧情</VNPlay>', '行动', '<VNPlay>新剧情</VNPlay>']);
+});
+
+test('rolls back only this submission and its failed reply and returns exact original text', async () => {
+  const bridge = fixture({
+    getGenerate: () => async () => bridge.addRow('assistant', '坏回复'),
+    waitForReply: async () => false,
+  });
+  const text = '  行动\n继续  ';
+  const failed = await bridge.send(text);
+  assert.deepEqual(await bridge.recover(failed.failureId, 'rollback'), { restored: true, text });
+  assert.deepEqual(bridge.calls.filter(([call]) => call === 'remove'), [['remove', [2, 1]]]);
+  assert.equal(bridge.state.rows.length, 1);
+});
+
+test('recovers differently when append throws before and after the user floor was created', async () => {
+  for (const partiallyAppended of [true, false]) {
+    let attempts = 0;
+    const bridge = fixture({
+      append: async (text, id) => {
+        attempts++;
+        if (partiallyAppended || attempts > 1) bridge.addUser(text, id);
+        if (attempts === 1) throw new Error('append failed');
+      },
+    });
+    const failed = await bridge.send('行动');
+    assert.equal(failed.accepted, partiallyAppended);
+    assert.deepEqual(await bridge.recover(failed.failureId, 'retry'), { accepted: true });
+    assert.equal(attempts, partiallyAppended ? 1 : 2);
+    assert.deepEqual(bridge.state.rows.filter(row => row.role === 'user').map(row => row.message), ['行动']);
+  }
+});
+
+test('refuses to delete if either failed message or the active chat has changed', async () => {
+  for (const change of ['replacement assistant', 'new user', 'different chat', 'different player floor with same text']) {
+    const bridge = fixture({
+      getGenerate: () => async () => bridge.addRow('assistant', '坏回复'),
+      waitForReply: async () => false,
+    });
+    const failed = await bridge.send('行动');
+    if (change === 'replacement assistant') bridge.state.rows[2].message = '<VNPlay>后来修好的回复</VNPlay>';
+    if (change === 'new user') bridge.addRow('user', '另一条输入');
+    if (change === 'different chat') bridge.state.id = 'chat-B';
+    if (change === 'different player floor with same text') bridge.state.rows[1].extra = {};
+    await assert.rejects(bridge.recover(failed.failureId, 'rollback'), /聊天|楼层/);
+    assert.deepEqual(bridge.calls.filter(([call]) => call === 'remove'), []);
+  }
+});
+
+test('allows recovery again after an unsuccessful delete without creating a second player floor', async () => {
+  let removals = 0;
+  const bridge = fixture({
+    getGenerate: () => async () => bridge.addRow('assistant', '坏回复'),
+    waitForReply: async () => false,
+    remove: async ids => {
+      if (++removals === 1) throw new Error('delete failed');
+      bridge.deleteRows(ids);
+    },
+  });
+  const failed = await bridge.send('行动');
+  await assert.rejects(bridge.recover(failed.failureId, 'retry'), /delete failed/);
+  assert.equal(bridge.isBusy(), false);
+  const retried = await bridge.recover(failed.failureId, 'retry');
+  assert.equal(retried.failed, true);
+  assert.equal(bridge.state.rows.filter(row => row.role === 'user').length, 1);
+});
+
+test('keeps recovery usable when delete removed the requested tail before it rejected', async () => {
+  for (const action of ['retry', 'rollback']) {
+    let removals = 0;
+    let attempts = 0;
+    const bridge = fixture({
+      getGenerate: () => async () => bridge.addRow('assistant', ++attempts === 1 ? '坏回复' : '<VNPlay>新剧情</VNPlay>'),
+      waitForReply: async ({ readReplies }) => readReplies().some(row => row.message.startsWith('<VNPlay>')),
+      remove: async ids => {
+        removals++;
+        bridge.deleteRows(ids);
+        throw new Error('save after delete failed');
+      },
+    });
+    const failed = await bridge.send('  行动  ');
+    await assert.rejects(bridge.recover(failed.failureId, action), /save after delete failed/);
+    const result = await bridge.recover(failed.failureId, action);
+    assert.deepEqual(result, action === 'retry' ? { accepted: true } : { restored: true, text: '  行动  ' });
+    assert.equal(removals, 1);
+    assert.equal(attempts, action === 'retry' ? 2 : 1);
+  }
+});
+
+test('does not delete or append when undoing a preflight failure', async () => {
+  const bridge = fixture({ getGenerate: () => { throw new Error('offline'); } });
+  const failed = await bridge.send('  行动  ');
+  assert.equal(failed.failed, true);
+  assert.deepEqual(await bridge.recover(failed.failureId, 'rollback'), { restored: true, text: '  行动  ' });
+  assert.equal(bridge.state.rows.length, 1);
+  assert.ok(bridge.calls.every(([call]) => call === 'busy'));
 });

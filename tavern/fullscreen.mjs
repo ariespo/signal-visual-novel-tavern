@@ -158,6 +158,7 @@ const gameDocument = `<!doctype html>
       window.refreshSignalVnFloor = bridge.refreshFloor;
       window.branchSignalVnChat = bridge.branchChat;
       window.sendSignalVnMessage = bridge.sendUserMessage;
+      window.recoverSignalVnMessage = bridge.recoverUserMessage;
       window.isSignalVnMessageBusy = bridge.isMessageBusy;
       window.Mvu = { getMvuData: bridge.getMvuData };
     })();
@@ -320,9 +321,14 @@ function mountGame() {
       tellGame('signal-vn-submit-state', { busy });
     },
     append: typeof createChatMessages === 'function'
-      ? message => createChatMessages([{ role: 'user', message }]) : null,
+      ? (message, submissionId) => createChatMessages([{
+        role: 'user', message, extra: { signal_vn_submission: submissionId },
+      }]) : null,
+    getChatMessages,
+    remove: typeof deleteChatMessages === 'function'
+      ? ids => deleteChatMessages(ids, { refresh: 'affected' }) : null,
     getGenerate,
-    getLastMessageId: () => Math.max(snapshot?.messageId ?? -1, hostArchive.getLatestMessageId()),
+    getLastMessageId,
     waitForReply,
   });
   const hostArchive = createHostArchive({
@@ -371,6 +377,11 @@ function mountGame() {
       if (panel.hidden || pendingReset || getChatId() !== activeChatId) throw new Error('当前游戏会话不可用。');
       if (hostArchive.isBranching()) throw new Error('正在创建时间线分支。');
       return hostInput.send(text);
+    },
+    recoverUserMessage: async (failureId, action) => {
+      if (panel.hidden || pendingReset || getChatId() !== activeChatId) throw new Error('当前游戏会话不可用。');
+      if (hostArchive.isBranching()) throw new Error('正在创建时间线分支。');
+      return hostInput.recover(failureId, action);
     },
     getMvuData: ({ type, message_id } = {}) => {
       if (type !== 'message' || !snapshot || message_id !== snapshot.messageId) return null;
@@ -479,14 +490,14 @@ function mountGame() {
     tellGame('signal-vn-floor-change', { reset });
   }
 
-  async function waitForReply({ afterMessageId, active }) {
+  async function waitForReply({ readReplies, active }) {
     // Some hosts finish generation before their final message is visible to TavernHelper.
     let idleUntil;
     while (active()) {
       if (isHostGenerating()) {
         idleUntil = undefined;
       } else {
-        const reply = latestFloor(afterMessageId);
+        const reply = findPlayableTavernFloor(readReplies());
         if (reply) {
           snapshot = reply;
           void routeWorldbook.sync(snapshot);

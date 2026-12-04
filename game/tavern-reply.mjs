@@ -1,4 +1,4 @@
-export function createTavernReply({ choices, send }) {
+export function createTavernReply({ choices, send, recover }) {
   const doc = choices.ownerDocument;
   const stage = choices.parentElement;
   const choicePosition = choices.nextSibling;
@@ -45,43 +45,85 @@ export function createTavernReply({ choices, send }) {
   status.id = 'tavern-reply-status';
   status.className = 'tavern-reply-status';
   status.setAttribute('role', 'status');
-  panel.append(modes, form, status);
+
+  const failurePrompt = doc.createElement('section');
+  failurePrompt.id = 'tavern-reply-failure';
+  failurePrompt.className = 'tavern-reply-failure';
+  failurePrompt.setAttribute('aria-labelledby', 'tavern-reply-failure-heading');
+  failurePrompt.hidden = true;
+  const failureHeading = doc.createElement('p');
+  failureHeading.id = 'tavern-reply-failure-heading';
+  failureHeading.setAttribute('role', 'alert');
+  failureHeading.textContent = '回复失败';
+  const failureActions = doc.createElement('div');
+  failureActions.className = 'tavern-reply-failure-actions';
+  const retry = doc.createElement('button');
+  retry.id = 'tavern-reply-retry';
+  retry.type = 'button';
+  retry.textContent = '重新尝试';
+  const rollback = doc.createElement('button');
+  rollback.id = 'tavern-reply-rollback';
+  rollback.type = 'button';
+  rollback.textContent = '回到发送前';
+  failureActions.append(retry, rollback);
+  failurePrompt.append(failureHeading, failureActions);
+  panel.append(modes, form, failurePrompt, status);
 
   let sendDirectly = false;
   let busy = false;
   let sending = false;
   let pending = false;
+  let failure = null;
+  let recovering = null;
   let draftVersion = 0;
   let notice = '';
 
-  const isLocked = () => busy || sending || pending;
+  const isWorking = () => busy || sending || pending || recovering !== null;
+  const isLocked = () => isWorking() || failure !== null;
 
   function syncControls() {
     const disabled = isLocked();
-    form.setAttribute('aria-busy', String(disabled));
+    form.setAttribute('aria-busy', String(isWorking()));
     direct.setAttribute('aria-pressed', String(sendDirectly));
     draft.setAttribute('aria-pressed', String(!sendDirectly));
     direct.disabled = draft.disabled = input.readOnly = disabled;
     submitButton.disabled = disabled || !input.value.trim();
     for (const option of choices.querySelectorAll('button')) option.disabled = disabled;
+    failurePrompt.hidden = failure === null;
+    retry.disabled = rollback.disabled = isWorking();
     panel.toggleAttribute('data-pending', pending);
-    const message = pending ? '世界线加载中' : sending ? '正在发送…' : busy ? '正在生成回复…' : notice;
+    const recoveryMessage = recovering === 'rollback' ? '正在恢复发送前的状态…' : '正在重新尝试…';
+    const message = pending ? '世界线加载中' : recovering ? recoveryMessage :
+      sending ? '正在发送…' : busy ? '正在生成回复…' : notice;
     if (status.textContent !== message) status.textContent = message;
   }
 
+  function focusInput() {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.scrollTop = input.scrollHeight;
+  }
+
+  function applyResult(result, submission) {
+    if (result?.failed && typeof result.failureId === 'string' && typeof recover === 'function') {
+      failure = { ...submission, id: result.failureId };
+      return;
+    }
+    if (!result?.accepted) throw new Error('发送失败，请重试。');
+    failure = null;
+    if (submission.clearDraft) input.value = '';
+    if (result.warning) notice = result.warning;
+  }
+
   async function submit(text, clearDraft) {
-    if (!text || isLocked()) return;
+    if (!text.trim() || isLocked()) return;
     const active = draftVersion;
     sending = true;
     notice = '';
     syncControls();
     try {
       const result = await send(text);
-      if (!result?.accepted) throw new Error('发送失败，请重试。');
-      if (active === draftVersion) {
-        if (clearDraft) input.value = '';
-        if (result.warning) notice = result.warning;
-      }
+      if (active === draftVersion) applyResult(result, { text, clearDraft });
     } catch (error) {
       if (active === draftVersion) {
         if (!input.value.trim()) input.value = text;
@@ -91,6 +133,38 @@ export function createTavernReply({ choices, send }) {
       if (active === draftVersion) {
         sending = false;
         syncControls();
+        if (failure && !retry.disabled) retry.focus();
+      }
+    }
+  }
+
+  async function resolveFailure(action) {
+    const submission = failure;
+    if (!submission || isWorking()) return;
+    const active = draftVersion;
+    let restored = false;
+    recovering = action;
+    notice = '';
+    syncControls();
+    try {
+      const result = await recover(submission.id, action);
+      if (active !== draftVersion) return;
+      if (action === 'retry') {
+        applyResult(result, submission);
+      } else {
+        if (!result?.restored) throw new Error('未能恢复发送前的状态。');
+        input.value = typeof result.text === 'string' ? result.text : submission.text;
+        restored = true;
+        failure = null;
+      }
+    } catch (error) {
+      if (active === draftVersion) notice = error?.message || '未能完成操作，请重试。';
+    } finally {
+      if (active === draftVersion) {
+        recovering = null;
+        syncControls();
+        if (restored) focusInput();
+        else if (failure && !retry.disabled) retry.focus();
       }
     }
   }
@@ -101,9 +175,7 @@ export function createTavernReply({ choices, send }) {
 
     const newline = input.value && !input.value.endsWith('\n') ? '\n' : '';
     input.value += newline + text;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-    input.scrollTop = input.scrollHeight;
+    focusInput();
     notice = '';
     syncControls();
   }
@@ -120,6 +192,8 @@ export function createTavernReply({ choices, send }) {
     sendDirectly = false;
     syncControls();
   });
+  retry.addEventListener('click', () => { void resolveFailure('retry'); });
+  rollback.addEventListener('click', () => { void resolveFailure('rollback'); });
   input.addEventListener('input', () => {
     notice = '';
     syncControls();
@@ -132,7 +206,7 @@ export function createTavernReply({ choices, send }) {
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    void submit(input.value.trim(), true);
+    void submit(input.value, true);
   });
 
   return {
@@ -164,6 +238,8 @@ export function createTavernReply({ choices, send }) {
       draftVersion++;
       sending = false;
       pending = false;
+      failure = null;
+      recovering = null;
       notice = '';
       input.value = '';
       syncControls();
