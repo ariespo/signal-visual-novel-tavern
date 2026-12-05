@@ -61,6 +61,9 @@ def cache_entries(folder, detail):
         priority = 0
         if detail:
             width, height, crop, suffixes = DETAIL_FORMATS[kind]
+            tall = kind == 'tight' and entry.get('height') == 2688
+            if tall:
+                height, suffixes = 2688, ('-tight-v2',)
             rate = 30 if kind.endswith('motion') else 15
             if (entry.get('width'), entry.get('height'), entry.get('crop'), entry.get('frameRate', 15)) != (width, height, crop, rate):
                 continue
@@ -71,7 +74,7 @@ def cache_entries(folder, detail):
             versions = [stem + suffix for suffix in suffixes]
             if file.stem not in versions:
                 continue
-            priority = versions.index(file.stem)
+            priority = -1 if tall else versions.index(file.stem)
         key = (*cue, kind)
         if key not in selected or priority < selected[key][0]:
             selected[key] = priority, file, entry

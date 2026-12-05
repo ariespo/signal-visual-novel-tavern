@@ -14,6 +14,7 @@ from PIL import Image, ImageChops
 SIZE = 2304
 TIGHT_SIZE = 7168
 TIGHT_VIEWPORT = (4096, 2560)
+TALL_TIGHT_VIEWPORT = (4096, 2688)
 VIEWPORT = (SIZE, SIZE)
 ATLAS_SIZE = 4096
 SUZUHA_CACHE_REVISION = 'brow-v1'
@@ -94,7 +95,8 @@ def detail_stem(actor, variant, expression, action):
     name = f'performance-{actor}-{variant}-{expression or "default"}-{action or "still"}'
     if has_red_smile_eyebrows(actor, variant):
         name += '-' + SUZUHA_CACHE_REVISION
-    return name + DETAIL_SUFFIXES[DETAIL]
+    suffix = '-tight-v2' if DETAIL == 'tight' and VIEWPORT == TALL_TIGHT_VIEWPORT else DETAIL_SUFFIXES[DETAIL]
+    return name + suffix
 
 
 def save_page(output, name, pages, width, height, tiles, *, compact):
@@ -308,6 +310,7 @@ def main():
     mode.add_argument('--detail', choices=DETAIL_SUFFIXES, default='close')
     parser.add_argument('--suzuha-cache-revision', choices=('brow-v1', 'brow-v2'), default='brow-v1')
     parser.add_argument('--still-quality', type=int, metavar='0-100', help='Use lossy WebP for the still atlas while preserving alpha.')
+    parser.add_argument('--tall-tight-crop', action='store_true', help='Extend the still crop for multi-character close-ups.')
     parser.add_argument('--jobs', type=int, default=3, help='Number of concurrent batch renders.')
     parser.add_argument('--suzuha-face-v2', dest='suzuha_cache_revision', action='store_const',
                         const='face-v2', help=argparse.SUPPRESS)
@@ -320,11 +323,13 @@ def main():
         parser.error('Jobs must be positive and still quality must be between 0 and 100')
     STILL_QUALITY = args.still_quality
     DETAIL = 'tight' if args.tight else args.detail
+    if args.tall_tight_crop and DETAIL != 'tight':
+        parser.error('The taller crop is only available for tight stills')
     compact = DETAIL in COMPACT_DETAILS
     if compact and (not args.cue or not args.cue[-1]):
         parser.error('compact motion requires an action cue')
     if DETAIL == 'tight':
-        SIZE, VIEWPORT = TIGHT_SIZE, TIGHT_VIEWPORT
+        SIZE, VIEWPORT = TIGHT_SIZE, TALL_TIGHT_VIEWPORT if args.tall_tight_crop else TIGHT_VIEWPORT
     elif DETAIL == 'sharp-motion':
         SIZE, VIEWPORT = TIGHT_SIZE * 3 // 4, tuple(dimension * 3 // 4 for dimension in TIGHT_VIEWPORT)
     elif DETAIL == 'tight-motion':
@@ -356,7 +361,7 @@ def main():
             command = [*command, '--sharp-motion']
         else:
             if DETAIL in CROPPED_DETAILS:
-                command = [*command, '--tight-crop']
+                command = [*command, '--tall-tight-crop' if args.tall_tight_crop else '--tight-crop']
             if compact:
                 command = [*command, '--motion-30']
             elif args.still_cues:

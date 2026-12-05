@@ -15,6 +15,7 @@ internal static class RenderPortraitDetail
 {
     private const int TightWidth = 4096;
     private const int TightHeight = 2560;
+    private const int TallTightHeight = 2688;
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool SetDllDirectory(string directory);
@@ -34,6 +35,7 @@ internal static class RenderPortraitDetail
         bool compactMotion = false;
         bool sharpMotion = false;
         bool directTiles = false;
+        int tightHeight = TightHeight;
         for (int index = 6; index < args.Length; index++)
         {
             if (args[index] == "--neutral-smile-eyebrows") useNeutralEyebrow = value => value >= 31f && value <= 49f;
@@ -48,6 +50,11 @@ internal static class RenderPortraitDetail
                 useNeutralEyebrow = value => Array.IndexOf(selected, value) >= 0;
             }
             else if (args[index] == "--tight-crop") tightCrop = true;
+            else if (args[index] == "--tall-tight-crop")
+            {
+                tightCrop = true;
+                tightHeight = TallTightHeight;
+            }
             else if (args[index] == "--motion-30") compactMotion = true;
             else if (args[index] == "--sharp-motion") sharpMotion = true;
             else if (args[index] == "--direct-tiles") directTiles = true;
@@ -65,7 +72,7 @@ internal static class RenderPortraitDetail
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
                 args.Length >= 6, useNeutralEyebrow, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion,
-                directTiles || compactMotion || sharpMotion);
+                directTiles || compactMotion || sharpMotion, tightHeight);
         }
         catch (Exception error)
         {
@@ -81,11 +88,12 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        Predicate<float> useNeutralEyebrow, bool tightCrop, bool compactMotion, bool sharpMotion, bool directTiles)
+        Predicate<float> useNeutralEyebrow, bool tightCrop, bool compactMotion, bool sharpMotion, bool directTiles,
+        int tightHeight)
     {
         int cropQuarters = sharpMotion ? 3 : compactMotion ? 2 : 4;
         int width = tightCrop ? TightWidth * cropQuarters / 4 : size;
-        int height = tightCrop ? TightHeight * cropQuarters / 4 : size;
+        int height = tightCrop ? tightHeight * cropQuarters / 4 : size;
         int ticksPerFrame = compactMotion ? 2 : 4;
         var renderWindow = new NativeWindow();
         renderWindow.CreateHandle(new CreateParams { Caption = "Character offline export", Width = width, Height = height });
