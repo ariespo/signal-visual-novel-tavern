@@ -33,6 +33,7 @@ internal static class RenderPortraitDetail
         bool tightCrop = false;
         bool compactMotion = false;
         bool sharpMotion = false;
+        bool directTiles = false;
         for (int index = 6; index < args.Length; index++)
         {
             if (args[index] == "--neutral-smile-eyebrows") useNeutralEyebrow = value => value >= 31f && value <= 49f;
@@ -40,6 +41,7 @@ internal static class RenderPortraitDetail
             else if (args[index] == "--tight-crop") tightCrop = true;
             else if (args[index] == "--motion-30") compactMotion = true;
             else if (args[index] == "--sharp-motion") sharpMotion = true;
+            else if (args[index] == "--direct-tiles") directTiles = true;
             else return 2;
         }
         string libraryDir = args[2];
@@ -53,7 +55,8 @@ internal static class RenderPortraitDetail
         try
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
-                args.Length >= 6, useNeutralEyebrow, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion);
+                args.Length >= 6, useNeutralEyebrow, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion,
+                directTiles || compactMotion || sharpMotion);
         }
         catch (Exception error)
         {
@@ -69,7 +72,7 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        Predicate<float> useNeutralEyebrow, bool tightCrop, bool compactMotion, bool sharpMotion)
+        Predicate<float> useNeutralEyebrow, bool tightCrop, bool compactMotion, bool sharpMotion, bool directTiles)
     {
         int cropQuarters = sharpMotion ? 3 : compactMotion ? 2 : 4;
         int width = tightCrop ? TightWidth * cropQuarters / 4 : size;
@@ -162,12 +165,12 @@ internal static class RenderPortraitDetail
                     if (frameCount == 1)
                     {
                         Advance(emote, int.Parse(columns[5], CultureInfo.InvariantCulture), updateSelectors);
-                        SaveSample(emote, player, timelineDirectory, "000", width, height, size, sampleMouth, useNeutralEyebrow, compactMotion);
+                        SaveSample(emote, player, timelineDirectory, "000", width, height, size, sampleMouth, useNeutralEyebrow, directTiles);
                         continue;
                     }
                     for (int frame = 0; frame < frameCount; frame++)
                     {
-                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, size, sampleMouth, useNeutralEyebrow, compactMotion);
+                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, size, sampleMouth, useNeutralEyebrow, directTiles);
                         Advance(emote, ticksPerFrame, updateSelectors);
                     }
                 }
@@ -256,7 +259,7 @@ internal static class RenderPortraitDetail
     private static readonly float[] MouthApertures = { 0, 2, 5 };
 
     private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int width, int height,
-        int size, bool sampleMouth, Predicate<float> useNeutralEyebrow, bool compactMotion)
+        int size, bool sampleMouth, Predicate<float> useNeutralEyebrow, bool directTiles)
     {
         if (!sampleMouth)
         {
@@ -292,7 +295,7 @@ internal static class RenderPortraitDetail
                 emote.Update(0);
                 string name = Path.Combine(directory, frame + "-" + (eyes * MouthApertures.Length + mouth));
                 byte[] pixels = emote.RenderToBuffer(width, height);
-                if (compactMotion)
+                if (directTiles)
                 {
                     SaveTile(name + ".tile", pixels, baseSample, width, height, size, eyes != 0);
                     if (baseSample == null)

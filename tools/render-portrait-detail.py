@@ -18,6 +18,7 @@ VIEWPORT = (SIZE, SIZE)
 ATLAS_SIZE = 4096
 SUZUHA_CACHE_REVISION = 'brow-v1'
 DETAIL = 'close'
+STILL_QUALITY = None
 COMPACT_DETAILS = ('motion', 'tight-motion', 'sharp-motion')
 CROPPED_DETAILS = ('tight', 'tight-motion', 'sharp-motion')
 DETAIL_SUFFIXES = {
@@ -86,6 +87,8 @@ def save_page(output, name, pages, width, height, tiles, *, compact):
     file = output / (name + suffix + '.webp')
     temporary = file.with_suffix('.tmp')
     encoding = {'quality': 92 if DETAIL == 'sharp-motion' else 88} if compact else {'lossless': True, 'exact': True}
+    if not compact and STILL_QUALITY is not None:
+        encoding = {'quality': STILL_QUALITY, 'exact': True}
     atlas.save(temporary, format='WEBP', method=2, **encoding)
     temporary.replace(file)
     pages.append({'src': file.name, 'atlasWidth': width, 'atlasHeight': height})
@@ -274,17 +277,20 @@ def use_motion_sampling(exporter):
 
 
 def main():
-    global ATLAS_SIZE, DETAIL, SIZE, VIEWPORT, SUZUHA_CACHE_REVISION
+    global ATLAS_SIZE, DETAIL, SIZE, VIEWPORT, SUZUHA_CACHE_REVISION, STILL_QUALITY
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ('helpers', 'models', 'lib', 'renderer', 'output'):
         parser.add_argument(f'--{flag}', required=True, type=path_arg)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--cue', nargs=4, metavar=('CHARACTER', 'VARIANT', 'EXPRESSION', 'ACTION'))
     source.add_argument('--catalog', type=path_arg, help='Warm the neutral close-up of every model in this catalog.')
+    source.add_argument('--still-cues', type=path_arg, help='Batch JSON rows of [character, variant, expression, ""].')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--tight', action='store_true', help='Sample the upper portrait viewport at solo close-up resolution.')
     mode.add_argument('--detail', choices=DETAIL_SUFFIXES, default='close')
     parser.add_argument('--suzuha-cache-revision', choices=('brow-v1', 'brow-v2'), default='brow-v1')
+    parser.add_argument('--still-quality', type=int, metavar='0-100', help='Use lossy WebP for the still atlas while preserving alpha.')
+    parser.add_argument('--jobs', type=int, default=3, help='Number of concurrent batch renders.')
     parser.add_argument('--suzuha-face-v2', dest='suzuha_cache_revision', action='store_const',
                         const='face-v2', help=argparse.SUPPRESS)
     if sys.platform != 'win32':
@@ -292,6 +298,9 @@ def main():
     args = parser.parse_args()
     if args.output.drive.upper() != 'I:':
         parser.error('Output must be on the I: drive')
+    if args.jobs < 1 or (args.still_quality is not None and not 0 <= args.still_quality <= 100):
+        parser.error('Jobs must be positive and still quality must be between 0 and 100')
+    STILL_QUALITY = args.still_quality
     DETAIL = 'tight' if args.tight else args.detail
     compact = DETAIL in COMPACT_DETAILS
     if compact and (not args.cue or not args.cue[-1]):
@@ -331,6 +340,8 @@ def main():
                 command = [*command, '--tight-crop']
             if compact:
                 command = [*command, '--motion-30']
+            elif args.still_cues:
+                command = [*command, '--direct-tiles']
         return invoke(command, cwd)
 
     original.SIZE = SIZE
@@ -341,18 +352,31 @@ def main():
         if args.cue:
             original.render_single(args, *args.cue)
             return
-        catalog = json.loads(args.catalog.read_text(encoding='utf-8-sig'))
-        cues = [(character['id'], variant['id'], '', '')
-                for character in catalog['characters'] for variant in character['variants']]
+        if args.still_cues:
+            cues = json.loads(args.still_cues.read_text(encoding='utf-8-sig'))
+            if not isinstance(cues, list) or any(not isinstance(cue, list) or len(cue) != 4 or
+                    not all(isinstance(value, str) for value in cue) or cue[3] for cue in cues):
+                raise ValueError('Still cues must specify character, variant, expression and an empty action')
+            cues = list(dict.fromkeys(map(tuple, cues)))
+        else:
+            catalog = json.loads(args.catalog.read_text(encoding='utf-8-sig'))
+            cues = [(character['id'], variant['id'], '', '')
+                    for character in catalog['characters'] for variant in character['variants']]
 
         def warm(cue):
             manifest = args.output / (original.stem(*cue) + '.json')
             if not manifest.is_file():
-                original.render_single(args, *cue)
-            print(f'{cue[0]}/{cue[1]}', flush=True)
+                try:
+                    original.render_single(args, *cue)
+                except (OSError, ValueError, RuntimeError) as error:
+                    return f'{cue}: {error}'
+            print(f'{cue[0]}/{cue[1]}/{cue[2] or "default"}', flush=True)
+            return None
 
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            list(pool.map(warm, cues))
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            failures = [error for error in pool.map(warm, cues) if error]
+        if failures:
+            raise ValueError('\n'.join(failures))
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f'{error}\n')
 
