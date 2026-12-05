@@ -213,9 +213,9 @@ export function createStage(root, catalog, { emote } = {}) {
 
   function stageFrame(directions, motion) {
     const view = root.ownerDocument.defaultView;
-    const mobileStagePixels = view?.matchMedia?.('(pointer: coarse)').matches
-      ? root.clientHeight * view.devicePixelRatio : 0;
-    return resolveStageFrame(directions, catalog, { motion, mobileStagePixels });
+    const stagePixelHeight = directions.actors?.some(actor => actor?.halfBody)
+      ? root.getBoundingClientRect().height * (view?.devicePixelRatio || 1) : 0;
+    return resolveStageFrame(directions, catalog, { motion, stagePixelHeight });
   }
 
   function prepare(directions, { motion = true } = {}) {

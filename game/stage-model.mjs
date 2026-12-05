@@ -264,7 +264,7 @@ export function selectPortraitMotion(catalog, character, variant, expression, ac
   return null;
 }
 
-export function resolveStageFrame(directions, catalog, { motion = true, mobileStagePixels = 0 } = {}) {
+export function resolveStageFrame(directions, catalog, { motion = true, stagePixelHeight = 0 } = {}) {
   const resolvedActors = [];
   const closeActors = [];
   const taken = new Set();
@@ -306,7 +306,7 @@ export function resolveStageFrame(directions, catalog, { motion = true, mobileSt
     const detail = tight ? 'tight' : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
     // Keep group gestures in the compact full-portrait tier while their stills use the close crop.
     const motionDetail = tight && closeActors.length > 2 ? 'close' : detail;
-    const portraitPixels = actor.halfBody ? mobileStagePixels * .93 * portrait.scale : 0;
+    const portraitPixels = actor.halfBody ? stagePixelHeight * .93 * portrait.scale : 0;
     const motionQualities = portraitPixels ? portraitMotionDetails(catalog, motionDetail, portraitPixels) : undefined;
     const route = [character, variant.id, expression];
     const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
