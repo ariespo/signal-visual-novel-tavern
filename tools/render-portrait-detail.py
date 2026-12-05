@@ -27,6 +27,24 @@ DETAIL_SUFFIXES = {
 }
 MOTION_PAGE_WIDTHS = (2048, 2304, 2560, 2816, 3072)
 TILE_HEADER = Struct('<4i')
+NEUTRAL_EYEBROWS = {
+    ('daru', 'ab'): '35',
+    ('faris', 'b'): '20',
+    ('faris', 'b-6'): '20',
+    ('faris', 'b-7'): '20',
+    ('faris', 'b-8'): '20',
+    ('faris-father', 'a'): '30',
+    ('mayuri', 'b-4'): '35',
+    ('nae-mad', 'a'): '30',
+    ('nakabachi', 'a'): '35',
+    ('ruka', 'b'): '30',
+    ('ruka', 'b-6'): '30',
+    ('ruka', 'b-7'): '30',
+    ('ruka', 'b-8'): '30',
+    ('ruka-father', 'a'): '20,30',
+    ('yugo', 'ab'): '35',
+    ('yugo', 'ab-2'): '35',
+}
 
 
 def changed_bounds(reference, sample, *, face=False):
@@ -34,7 +52,7 @@ def changed_bounds(reference, sample, *, face=False):
     if not bounds:
         return None
     left, top, right, bottom = bounds
-    limits = (SIZE * .4, SIZE * .25) if face else (SIZE // 10, SIZE // 10)
+    limits = (SIZE * .4, SIZE * .25) if face else (SIZE // 10, SIZE // 8)
     return bounds if right - left <= limits[0] and bottom - top <= limits[1] else None
 
 
@@ -329,10 +347,11 @@ def main():
 
     def invoke_detail(command, cwd):
         model_directory = Path(command[1]).parent
-        if has_red_smile_eyebrows(model_directory.parent.name, model_directory.name):
+        model = (model_directory.parent.name, model_directory.name)
+        if has_red_smile_eyebrows(*model):
             command = [*command, '--neutral-smile-eyebrows']
-        elif (model_directory.parent.name, model_directory.name) == ('ruka', 'b-6'):
-            command = [*command, '--neutral-sad-eyebrow']
+        elif model in NEUTRAL_EYEBROWS:
+            command = [*command, '--neutral-eyebrow=' + NEUTRAL_EYEBROWS[model]]
         if DETAIL == 'sharp-motion':
             command = [*command, '--sharp-motion']
         else:

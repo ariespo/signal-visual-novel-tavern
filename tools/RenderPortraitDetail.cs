@@ -38,6 +38,15 @@ internal static class RenderPortraitDetail
         {
             if (args[index] == "--neutral-smile-eyebrows") useNeutralEyebrow = value => value >= 31f && value <= 49f;
             else if (args[index] == "--neutral-sad-eyebrow") useNeutralEyebrow = value => value == 30f;
+            else if (args[index].StartsWith("--neutral-eyebrow=", StringComparison.Ordinal))
+            {
+                string[] fields = args[index].Substring("--neutral-eyebrow=".Length).Split(',');
+                var selected = new float[fields.Length];
+                for (int field = 0; field < fields.Length; field++)
+                    if (!float.TryParse(fields[field], NumberStyles.Float, CultureInfo.InvariantCulture,
+                        out selected[field])) return 2;
+                useNeutralEyebrow = value => Array.IndexOf(selected, value) >= 0;
+            }
             else if (args[index] == "--tight-crop") tightCrop = true;
             else if (args[index] == "--motion-30") compactMotion = true;
             else if (args[index] == "--sharp-motion") sharpMotion = true;
@@ -349,7 +358,7 @@ internal static class RenderPortraitDetail
         bool valid = tileWidth > 0 && tileHeight > 0;
         if (reference != null)
             valid = valid && tileWidth <= (face ? size * .4 : size / 10) &&
-                tileHeight <= (face ? size * .25 : size / 10);
+                tileHeight <= (face ? size * .25 : size / 8);
 
         using (var output = new BinaryWriter(File.Create(path)))
         {
