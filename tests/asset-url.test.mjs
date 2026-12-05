@@ -57,3 +57,18 @@ test('resolves published sharp motion without replacing the cached r1 index', ()
   assert.equal(assetUrl(`/assets/portrait-detail/${stem}-p37.webp`), `${site}assets/portrait-detail/${stem}-p37.webp`);
   assert.equal(assetUrl(query.replace('timeline-056', 'unknown')), 'data:application/json,null');
 });
+
+test('routes the shrine outfits to their published high-resolution stills and actions', () => {
+  setMediaBase(hostedTavernMediaBase);
+  const site = 'https://ariespo.github.io/signal-visual-novel-media-motion-3/r1/';
+  const query = '/portrait-performance?character=ruka&variant=b-6&expression=timeline-027&detail=tight';
+  const still = 'performance-ruka-b-6-timeline-027-still-tight-v1';
+  assert.equal(assetUrl(query), `${site}manifests/detail/${still}.json`);
+  assert.equal(assetUrl(`/assets/portrait-detail/${still}.webp`), `${site}assets/portrait-detail/${still}.webp`);
+  assert.equal(assetUrl(query.replace('timeline-027', 'unknown')), 'data:application/json,null');
+
+  const gesture = '/portrait-performance?character=ruka&variant=ac-2&expression=timeline-004&action=timeline-039&detail=sharp-motion';
+  const motion = 'performance-ruka-ac-2-timeline-004-timeline-039-sharp-motion-v1';
+  assert.equal(assetUrl(gesture), `${site}manifests/detail/${motion}.json`);
+  assert.equal(assetUrl(`/assets/portrait-detail/${motion}-p2.webp`), `${site}assets/portrait-detail/${motion}-p2.webp`);
+});

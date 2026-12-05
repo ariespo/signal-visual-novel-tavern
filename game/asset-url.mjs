@@ -1,11 +1,14 @@
 import { fetchMedia } from './media-access.mjs';
-import { sharpMotionCues } from './sharp-motion-cues.mjs';
+import { hostedPortraitCues } from './hosted-portrait-cues.mjs';
 
 export const hostedTavernMediaBase = 'https://ariespo.github.io/signal-visual-novel-media/r1/';
-const hostedSharpMotionBase = new URL('../../signal-visual-novel-media-motion-3/r1/', hostedTavernMediaBase);
-const sharpMotions = new Map(sharpMotionCues.map(([character, variant, expression, action, file]) =>
-  [JSON.stringify([character, variant, expression, action]), file]));
-const sharpMotionPage = /^\/assets\/portrait-detail\/performance-[a-z0-9-]+-sharp-motion-v1(?:-p[1-9][0-9]*)?\.webp$/;
+const hostedPortraitBase = new URL('../../signal-visual-novel-media-motion-3/r1/', hostedTavernMediaBase);
+const hostedPortraitStems = new Map(hostedPortraitCues.map(cue => {
+  const [character, variant, expression, action, detail] = cue;
+  return [JSON.stringify(cue), `performance-${character}-${variant}-${expression || 'default'}-${action || 'still'}-${detail}-v1`];
+}));
+const hostedPortraitFiles = new Set(hostedPortraitStems.values());
+const portraitPage = /^\/assets\/portrait-detail\/(performance-[a-z0-9-]+-v1)(?:-p[1-9][0-9]*)?\.webp$/;
 let base = null;
 let hostedRoutes = null;
 
@@ -51,7 +54,7 @@ export async function loadHostedMediaMap(request = fetchMedia) {
 function hostedFile(pathname, search = '', hash = '') {
   const part = hostedRoutes?.files[decodeURIComponent(pathname)];
   let target = Number.isInteger(part) ? hostedRoutes.parts[part] : null;
-  if (!target && sharpMotionPage.test(pathname)) target = hostedSharpMotionBase;
+  if (!target && hostedPortraitFiles.has(portraitPage.exec(pathname)?.[1])) target = hostedPortraitBase;
   const imported = /^\/assets\/imported\/(characters|effects)\/(.+)$/.exec(pathname);
   if (!target && imported && imported[2] !== 'index.json') {
     // The static asset sites are known even if the optional atlas map did not load.
@@ -71,10 +74,11 @@ export function assetUrl(path) {
     if (url.search === '?detail=close') return hostedFile('/portrait-detail-capabilities.json');
     const params = url.searchParams;
     const cue = ['character', 'variant', 'expression', 'action', 'detail'].map(field => params.get(field) ?? '');
-    const manifest = hostedRoutes?.portraits[JSON.stringify(cue)];
-    if (!manifest && cue[4] === 'sharp-motion') {
-      const file = sharpMotions.get(JSON.stringify(cue.slice(0, 4)));
-      if (file) return new URL('manifests/detail/' + file + '.json', hostedSharpMotionBase).href;
+    const key = JSON.stringify(cue);
+    const manifest = hostedRoutes?.portraits[key];
+    if (!manifest) {
+      const file = hostedPortraitStems.get(key);
+      if (file) return new URL('manifests/detail/' + file + '.json', hostedPortraitBase).href;
     }
     return typeof manifest === 'string' && /^\/manifests\/(?:basic|detail)\/[a-z0-9-]+\.json$/.test(manifest)
       ? hostedFile(manifest) : 'data:application/json,null';
