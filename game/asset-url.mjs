@@ -37,7 +37,9 @@ export async function loadHostedMediaMap(request = fetchMedia) {
   if (!usesHostedMedia()) return false;
   const selectedBase = base;
   try {
-    const response = await request(new URL('media-map.json', selectedBase), { signal: AbortSignal.timeout(15000) });
+    const signal = AbortSignal.timeout(15000);
+    let response = await request(new URL('media-map-close-v2.json', selectedBase), { signal });
+    if (!response.ok) response = await request(new URL('media-map.json', selectedBase), { signal });
     if (!response.ok) return false;
     const { version, parts, files, portraits } = await response.json();
     if (version !== 1 || !Array.isArray(parts) || !files || typeof files !== 'object' ||

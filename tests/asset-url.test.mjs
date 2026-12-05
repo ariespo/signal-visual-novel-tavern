@@ -10,7 +10,7 @@ test('routes published files and static portrait responses through the media ind
   const query = '/portrait-performance?detail=motion&variant=a&character=kurisu&action=nod';
   setMediaBase(hostedTavernMediaBase);
   assert.equal(await loadHostedMediaMap(async url => {
-    assert.equal(url.href, hostedTavernMediaBase + 'media-map.json');
+    assert.equal(url.href, hostedTavernMediaBase + 'media-map-close-v2.json');
     return Response.json({
       version: 1, parts: [part], files: { [file]: 0, [portrait]: 0 },
       portraits: {
@@ -46,6 +46,17 @@ test('uses the published image sites even when the media map cannot load', async
   assert.equal(assetUrl('/assets/imported/effects/video/ct01a.webm'),
     'https://ariespo.github.io/signal-visual-novel-media-effects/r1/assets/imported/effects/video/ct01a.webm');
   assert.equal(assetUrl('/portrait-performance?character=kurisu'), 'data:application/json,null');
+});
+
+test('retains the base media index if the close-up index is unavailable', async () => {
+  setMediaBase(hostedTavernMediaBase);
+  const seen = [];
+  assert.equal(await loadHostedMediaMap(async url => {
+    seen.push(url.href);
+    return url.pathname.endsWith('/media-map.json')
+      ? Response.json({ version: 1, parts: [], files: {}, portraits: {} }) : new Response(null, { status: 404 });
+  }), true);
+  assert.deepEqual(seen, ['media-map-close-v2.json', 'media-map.json'].map(name => hostedTavernMediaBase + name));
 });
 
 test('resolves published sharp motion without replacing the cached r1 index', () => {
