@@ -11,7 +11,7 @@ import { buildAssetLibrary } from './asset-library.mjs';
 import { initializeNativeConfigPages } from './native-config-pages.mjs';
 import { addHistoryReplay, mountStoryPages } from './native-story-pages.mjs';
 import { mountSourceDialogueHud } from './source-dialogue-hud.mjs';
-import { dialogueCharacters, measureDialoguePage } from './dialogue-pagination.mjs';
+import { dialogueCharacters, measureDialoguePages } from './dialogue-pagination.mjs';
 import { createTextSpeech, sourceVoiceLevels } from './portrait-performance.mjs';
 import { mountNativeTitlePages } from './native-page-shell.mjs';
 import { initNativeArchivePages } from './native-archive-pages.mjs';
@@ -125,6 +125,7 @@ let hudHidden = false;
 let noticeTimer;
 let revealed = false;
 let dialoguePage = null;
+let upcomingDialoguePages = [];
 let dialogueOffset = 0;
 let audioUnlocked = false;
 let stageCue = 0;
@@ -547,7 +548,10 @@ function startDialoguePage(instant = false) {
   advanceButton.tabIndex = 0;
   advanceButton.setAttribute('aria-label', '显示本页完整文本');
   updateDialogueHud(node, instant || Boolean(node.hud?.instant));
-  dialoguePage = measureDialoguePage(line, advanceButton, node.text.slice(dialogueOffset));
+  if (!upcomingDialoguePages.length) {
+    upcomingDialoguePages = measureDialoguePages(line, advanceButton, node.text.slice(dialogueOffset));
+  }
+  dialoguePage = upcomingDialoguePages.shift();
   stopTextSpeech();
   if (!instant && mode !== 'skip' && mode !== 'force-skip' && node.speaker && node.focus && !stageVoice && dialoguePage) {
     stageTextSpeech = createTextSpeech(node.focus, dialoguePage);
@@ -561,7 +565,8 @@ function refitDialoguePage() {
   if (!gameVisible || storyScreen.hidden || !advanceButton.clientWidth || waitingForReply ||
       linePending || choiceTimer || dialoguePage === null) return;
   const node = activeStory[progress.id];
-  const resizedPage = measureDialoguePage(line, advanceButton, node.text.slice(dialogueOffset));
+  const [resizedPage, ...upcoming] = measureDialoguePages(line, advanceButton, node.text.slice(dialogueOffset));
+  upcomingDialoguePages = upcoming;
   if (resizedPage === dialoguePage) return;
   dialoguePage = resizedPage;
   advanceButton.tabIndex = 0;
@@ -601,6 +606,7 @@ async function renderLine(instant = false, offset = 0) {
   stopTextSpeech();
   const node = activeStory[progress.id];
   dialoguePage = null;
+  upcomingDialoguePages = [];
   dialogueOffset = Number.isInteger(offset) && offset >= 0 && offset < node.text.length ? offset : 0;
   const cue = ++stageCue;
   tavernReply?.hide();
