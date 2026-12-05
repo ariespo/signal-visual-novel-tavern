@@ -29,13 +29,14 @@ internal static class RenderPortraitDetail
         }
         if (args.Length < 5 || args.Length > 9 || (args.Length >= 6 && args[5] != "--mouth"))
             return 2;
-        bool useNeutralSmileEyebrows = false;
+        Predicate<float> useNeutralEyebrow = null;
         bool tightCrop = false;
         bool compactMotion = false;
         bool sharpMotion = false;
         for (int index = 6; index < args.Length; index++)
         {
-            if (args[index] == "--neutral-smile-eyebrows") useNeutralSmileEyebrows = true;
+            if (args[index] == "--neutral-smile-eyebrows") useNeutralEyebrow = value => value >= 31f && value <= 49f;
+            else if (args[index] == "--neutral-sad-eyebrow") useNeutralEyebrow = value => value == 30f;
             else if (args[index] == "--tight-crop") tightCrop = true;
             else if (args[index] == "--motion-30") compactMotion = true;
             else if (args[index] == "--sharp-motion") sharpMotion = true;
@@ -52,7 +53,7 @@ internal static class RenderPortraitDetail
         try
         {
             return Run(args[0], args[1], args[3], int.Parse(args[4], CultureInfo.InvariantCulture),
-                args.Length >= 6, useNeutralSmileEyebrows, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion);
+                args.Length >= 6, useNeutralEyebrow, tightCrop || sharpMotion, compactMotion || sharpMotion, sharpMotion);
         }
         catch (Exception error)
         {
@@ -68,7 +69,7 @@ internal static class RenderPortraitDetail
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Run(string modelFile, string output, string plan, int size, bool sampleMouth,
-        bool useNeutralSmileEyebrows, bool tightCrop, bool compactMotion, bool sharpMotion)
+        Predicate<float> useNeutralEyebrow, bool tightCrop, bool compactMotion, bool sharpMotion)
     {
         int cropQuarters = sharpMotion ? 3 : compactMotion ? 2 : 4;
         int width = tightCrop ? TightWidth * cropQuarters / 4 : size;
@@ -161,12 +162,12 @@ internal static class RenderPortraitDetail
                     if (frameCount == 1)
                     {
                         Advance(emote, int.Parse(columns[5], CultureInfo.InvariantCulture), updateSelectors);
-                        SaveSample(emote, player, timelineDirectory, "000", width, height, size, sampleMouth, useNeutralSmileEyebrows, compactMotion);
+                        SaveSample(emote, player, timelineDirectory, "000", width, height, size, sampleMouth, useNeutralEyebrow, compactMotion);
                         continue;
                     }
                     for (int frame = 0; frame < frameCount; frame++)
                     {
-                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, size, sampleMouth, useNeutralSmileEyebrows, compactMotion);
+                        SaveSample(emote, player, timelineDirectory, frame.ToString("D3"), width, height, size, sampleMouth, useNeutralEyebrow, compactMotion);
                         Advance(emote, ticksPerFrame, updateSelectors);
                     }
                 }
@@ -255,7 +256,7 @@ internal static class RenderPortraitDetail
     private static readonly float[] MouthApertures = { 0, 2, 5 };
 
     private static void SaveSample(Emote emote, EmotePlayer player, string directory, string frame, int width, int height,
-        int size, bool sampleMouth, bool useNeutralSmileEyebrows, bool compactMotion)
+        int size, bool sampleMouth, Predicate<float> useNeutralEyebrow, bool compactMotion)
     {
         if (!sampleMouth)
         {
@@ -266,11 +267,11 @@ internal static class RenderPortraitDetail
         var saved = new Dictionary<string, float>();
         foreach (string variable in new[] { "face_talk", "face_eye_open", "face_eye_open_l", "face_eye_open_r" })
             saved.Add(variable, player.GetVariable(variable));
-        if (useNeutralSmileEyebrows)
+        if (useNeutralEyebrow != null)
         {
             float eyebrow = player.GetVariable("face_eyebrow");
-            // Both B models have red eyebrow textures throughout their smile branch.
-            if (eyebrow >= 31f && eyebrow <= 49f)
+            // The selected rigs have unfinished red textures for these eyebrow controls.
+            if (useNeutralEyebrow(eyebrow))
             {
                 saved.Add("face_eyebrow", eyebrow);
                 player.SetVariable("face_eyebrow", 0f, 0, 0);

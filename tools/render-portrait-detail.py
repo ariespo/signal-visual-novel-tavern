@@ -322,6 +322,8 @@ def main():
         model_directory = Path(command[1]).parent
         if has_red_smile_eyebrows(model_directory.parent.name, model_directory.name):
             command = [*command, '--neutral-smile-eyebrows']
+        elif (model_directory.parent.name, model_directory.name) == ('ruka', 'b-6'):
+            command = [*command, '--neutral-sad-eyebrow']
         if DETAIL == 'sharp-motion':
             command = [*command, '--sharp-motion']
         else:
