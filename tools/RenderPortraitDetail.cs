@@ -365,7 +365,7 @@ internal static class RenderPortraitDetail
         int tileHeight = bottom - top;
         bool valid = tileWidth > 0 && tileHeight > 0;
         if (reference != null)
-            valid = valid && tileWidth <= (face ? size * .4 : size / 10) &&
+            valid = valid && tileWidth <= (face ? size * .4 : size / 9) &&
                 tileHeight <= (face ? size * .25 : size / 8);
 
         using (var output = new BinaryWriter(File.Create(path)))

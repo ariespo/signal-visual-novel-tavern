@@ -36,6 +36,7 @@ NEUTRAL_EYEBROWS = {
     ('faris', 'b-8'): '20',
     ('faris-father', 'a'): '30',
     ('mayuri', 'b-4'): '35',
+    ('nae', 'a'): '20',
     ('nae-mad', 'a'): '30',
     ('nakabachi', 'a'): '35',
     ('ruka', 'b'): '30',
@@ -53,7 +54,7 @@ def changed_bounds(reference, sample, *, face=False):
     if not bounds:
         return None
     left, top, right, bottom = bounds
-    limits = (SIZE * .4, SIZE * .25) if face else (SIZE // 10, SIZE // 8)
+    limits = (SIZE * .4, SIZE * .25) if face else (SIZE // 9, SIZE // 8)
     return bounds if right - left <= limits[0] and bottom - top <= limits[1] else None
 
 
