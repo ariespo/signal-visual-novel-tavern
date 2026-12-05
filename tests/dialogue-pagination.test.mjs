@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitDialoguePage } from '../game/dialogue-pagination.mjs';
+import { fitDialoguePage, measureDialoguePage } from '../game/dialogue-pagination.mjs';
+
+function paginate(dialogue, fits) {
+  const pages = [];
+  for (let offset = 0; offset < dialogue.length;) {
+    const page = fitDialoguePage(dialogue.slice(offset), fits);
+    pages.push(page);
+    offset += page.length;
+  }
+  return pages;
+}
 
 test('a short dialogue stays together, and an empty dialogue remains empty', () => {
   assert.equal(fitDialoguePage('铃羽点点头。', text => text.length <= 10), '铃羽点点头。');
@@ -34,4 +44,52 @@ test('a nearly fitting dialogue breaks at a sentence instead of leaving a three-
 
   assert.equal(fitDialoguePage(first + second, fits), first);
   assert.equal(fitDialoguePage(second, fits), second);
+});
+
+test('moves a whole clause to a short final page when there is no sentence break', () => {
+  const dialogue = '她抬手拨开脸颊旁的碎发，继续盯着窗外发呆。';
+  assert.deepEqual(paginate(dialogue, text => text.length <= 18), [
+    '她抬手拨开脸颊旁的碎发，', '继续盯着窗外发呆。',
+  ]);
+});
+
+test('balances a long unpunctuated sentence instead of leaving only three characters', () => {
+  const dialogue = '她抬手拨开脸颊旁的碎发继续盯着窗外发呆。';
+  const pages = paginate(dialogue, text => text.length <= 17);
+  assert.equal(pages.length, 2);
+  assert.ok(pages.every(page => page.length >= 6 && page.length <= 17));
+  assert.equal(pages.join(''), dialogue);
+});
+
+test('keeps two fitting pages even when the closest sentence boundary would add a third', () => {
+  const dialogue = '甲'.repeat(15) + '。' + '乙'.repeat(23) + '。';
+  const pages = paginate(dialogue, text => text.length <= 20);
+  assert.deepEqual(pages.map(page => page.length), [20, 20]);
+  assert.equal(pages.join(''), dialogue);
+});
+
+test('measures the text in CSS pixels when the dialogue box is scaled on screen', t => {
+  const scale = 1 / 3;
+  const probe = {
+    style: {}, removeAttribute() {}, setAttribute() {}, remove() {},
+    getBoundingClientRect() {
+      const charactersPerLine = Math.floor(parseFloat(this.style.width) / 10);
+      return { height: Math.ceil(this.textContent.length / charactersPerLine) * 20 * scale };
+    },
+  };
+  const advance = { append() {}, getBoundingClientRect: () => ({ height: 60 * scale, bottom: 60 * scale }) };
+  const line = {
+    cloneNode: () => probe,
+    getBoundingClientRect: () => ({ width: 120 * scale, top: 0 }),
+  };
+  const getComputedStyle = element => element === advance
+    ? { height: '60px', paddingBottom: '0px', borderBottomWidth: '0px' } : { width: '120px' };
+  line.ownerDocument = { defaultView: { getComputedStyle } };
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: getComputedStyle });
+  t.after(() => original ? Object.defineProperty(globalThis, 'getComputedStyle', original) :
+    Reflect.deleteProperty(globalThis, 'getComputedStyle'));
+
+  const dialogue = '喂，那边的罪魁祸首，别一进门就发呆。';
+  assert.equal(measureDialoguePage(line, advance, dialogue), dialogue);
 });

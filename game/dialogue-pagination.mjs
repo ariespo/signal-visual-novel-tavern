@@ -1,5 +1,11 @@
 const graphemeSegmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+const wordSegmenter = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
+const sentenceEnd = /[。！？!?；;…][」』）”’】》〉]*\s*$/u;
+const clauseEnd = /(?:[，、：,:]|——)[」』）”’】》〉]*\s*$/u;
+const forbiddenPageStart = /^[。！？!?；;…，、：,:—」』）”’】》〉]/u;
+const forbiddenPageEnd = /[「『（“‘【《〈]\s*$/u;
 
 export function* dialogueCharacters(text) {
   if (!graphemeSegmenter) {
@@ -31,26 +37,60 @@ export function fitDialoguePage(text, fits) {
     else high = middle;
   }
 
-  const shortTail = Math.min(8, Math.floor(low / 4));
-  const balance = text.length - ends[low] <= shortTail;
-  const earliest = Math.floor(low * (balance ? .5 : .75));
-  // Look farther back for a sentence break when the remaining text can still fit on one page.
-  for (let boundary = low; boundary > earliest; boundary--) {
-    const page = text.slice(0, ends[boundary]);
-    if (!/[。！？!?；;…][」』）”’】》〉]*\s*$/u.test(page)) continue;
-    const remainder = text.slice(ends[boundary]);
-    if (/^[。！？!?；;…」』）”’】》〉]/u.test(remainder)) continue;
-    if (balance && (remainder.length <= shortTail || !fits(remainder))) continue;
-    return page;
+  if (low <= 1) return text.slice(0, ends[1]);
+
+  const minTail = Math.ceil(low / 3);
+  while (ends.length <= low + minTail && ends.at(-1) < text.length) {
+    ends.push(ends.at(-1) + characters.next().value.length);
   }
-  return text.slice(0, ends[Math.max(1, low)]);
+  const maxFitRemainder = text.slice(ends[low]);
+  const fitsNextPage = fits(maxFitRemainder);
+  const shortTail = fitsNextPage && ends.at(-1) === text.length && ends.length - 1 - low < minTail;
+  const target = shortTail ? ends.length - 1 - minTail : low;
+  const earliest = Math.floor(low * (shortTail ? .5 : .75));
+
+  function acceptableBreak(boundary) {
+    const cut = ends[boundary];
+    const remainder = text.slice(cut);
+    return !forbiddenPageStart.test(remainder.trimStart()) && !forbiddenPageEnd.test(text.slice(0, cut)) &&
+      (!fitsNextPage || boundary === low || fits(remainder));
+  }
+
+  for (const punctuation of [sentenceEnd, clauseEnd]) {
+    for (let boundary = target; boundary > earliest; boundary--) {
+      const page = text.slice(0, ends[boundary]);
+      if (punctuation.test(page) && acceptableBreak(boundary)) return page;
+    }
+  }
+  if (wordSegmenter) {
+    const wordStarts = new Set();
+    for (const { index } of wordSegmenter.segment(text)) {
+      if (index > ends[target]) break;
+      wordStarts.add(index);
+    }
+    for (let boundary = target; boundary > earliest; boundary--) {
+      if (wordStarts.has(ends[boundary]) && acceptableBreak(boundary)) return text.slice(0, ends[boundary]);
+    }
+  }
+
+  // Fit the largest possible tail without turning the last two pages into three.
+  for (let boundary = target; boundary < low; boundary++) {
+    if (acceptableBreak(boundary)) return text.slice(0, ends[boundary]);
+  }
+  return text.slice(0, ends[low]);
 }
 
 export function measureDialoguePage(line, advance, text) {
-  const width = line.getBoundingClientRect().width;
-  const bottomPadding = parseFloat(getComputedStyle(advance).paddingBottom);
-  const available = advance.getBoundingClientRect().bottom - line.getBoundingClientRect().top - bottomPadding;
-  if (!width || available <= 0 || !text) return text;
+  if (!text) return text;
+  const view = line.ownerDocument.defaultView;
+  const layout = view.getComputedStyle(advance);
+  const width = parseFloat(view.getComputedStyle(line).width);
+  const box = advance.getBoundingClientRect();
+  const scaleY = box.height / parseFloat(layout.height);
+  // The probe lives in the same scaled box. Its width and padding are local CSS values.
+  const available = (box.bottom - line.getBoundingClientRect().top) / scaleY -
+    parseFloat(layout.paddingBottom) - parseFloat(layout.borderBottomWidth);
+  if (!(width > 0 && Number.isFinite(available) && available > 0 && scaleY > 0)) return text;
 
   const probe = line.cloneNode(false);
   probe.removeAttribute('id');
@@ -60,7 +100,7 @@ export function measureDialoguePage(line, advance, text) {
   try {
     return fitDialoguePage(text, candidate => {
       probe.textContent = candidate;
-      return probe.getBoundingClientRect().height <= available + .1;
+      return probe.getBoundingClientRect().height / scaleY <= available + .1;
     });
   } finally {
     probe.remove();
