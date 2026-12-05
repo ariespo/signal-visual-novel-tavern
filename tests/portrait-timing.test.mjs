@@ -208,3 +208,87 @@ test('keeps full-detail stills and binds compact 30 fps motion independently', a
   assert.equal(oversized.action, null);
   assert.equal(oversized.performanceStill.width, 4096);
 });
+
+test('uses a taller tight still for Faris without changing the group framing or the motion crop', async () => {
+  const character = 'faris', variant = 'b-4', action = 'timeline-040';
+  const actors = [
+    { id: 'faris', character, variant, action, halfBody: true, scale: 3.1, closeScale: .98, x: 18 },
+    { id: 'middle', character, variant, halfBody: true, scale: 3.1, x: 50 },
+    { id: 'right', character, variant, halfBody: true, scale: 3.1, x: 82 },
+  ];
+  const framing = ({ x, y, scale, anchorOffset }) => ({ x, y, scale, anchorOffset });
+  for (const height of [2560, 2688]) {
+    const asset = (detail, width, height, crop, gesture = '') => ({
+      character, variant, expression: '', action: gesture, detail, width, height, crop,
+      src: `/assets/portrait-detail/performance-faris-${detail}.webp`,
+      durationMs: gesture ? 67 : 0, frameRate: gesture ? 30 : 15,
+      frames: [{ body: [0, 0, 5, 5, 0, 0], mouth: [null, null, null] }],
+    });
+    const stills = [
+      asset('tight', 4096, height, { size: 7168, left: 1536, top: 0 }),
+      asset('close', 2304, 2304),
+      asset('sharp-motion', 3072, 1920, { size: 5376, left: 1152, top: 0 }, action),
+    ];
+    const catalog = createStageCatalog({
+      characters: [{ id: character, variants: [{ id: variant, still: `${character}/${variant}/still.webp`, actions: [
+        { id: action, src: `${character}/${variant}/${action}.webp`, durationMs: 67 },
+      ] }] }],
+      detailAvailable: true, tightDetailAvailable: true, sharpMotionAvailable: true,
+      loadPerformance: (_character, _variant, _expression, _action, quality) => stills.find(entry => entry.detail === quality),
+    });
+    assert.ok(await catalog.requestPerformance(character, variant, '', '', 'close'));
+    const [pending] = resolveStageFrame({ actors }, catalog).actors;
+    assert.equal(pending.detail, 'tight');
+    assert.equal(pending.performanceStill.detail, 'close');
+
+    assert.ok(await catalog.requestPerformance(character, variant, '', '', 'tight'));
+    assert.ok(await catalog.requestPerformance(character, variant, '', action, 'sharp-motion'));
+    const [group] = resolveStageFrame({ actors }, catalog).actors;
+    const expectedDetail = height === 2688 ? 'tight' : 'close';
+    assert.equal(group.detail, expectedDetail);
+    assert.equal(group.performanceStill.detail, expectedDetail);
+    assert.deepEqual(framing(group), framing(pending));
+    assert.equal(group.motionDetail, 'close');
+
+    const [raisedPair] = resolveStageFrame({ actors: [{ ...actors[0], framingY: -6 }, actors[2]] }, catalog,
+      { stagePixelHeight: 1200 }).actors;
+    assert.equal(raisedPair.detail, expectedDetail);
+    assert.equal(raisedPair.motionDetail, 'close');
+    assert.ok(!raisedPair.motionQualities.includes('sharp-motion'));
+    assert.equal(raisedPair.performanceAction, null);
+    const [pair] = resolveStageFrame({ actors: [actors[0], actors[2]] }, catalog, { stagePixelHeight: 1200 }).actors;
+    assert.equal(pair.detail, 'tight');
+    assert.equal(pair.performanceAction?.detail, 'sharp-motion');
+  }
+});
+
+test('allows cropped motion for the focused actor only in a group of three close actors', async () => {
+  const character = 'suzuha', variant = 'a', action = 'timeline-050';
+  const sharpMotion = {
+    character, variant, expression: '', action, detail: 'sharp-motion', width: 3072, height: 1920,
+    crop: { size: 5376, left: 1152, top: 0 },
+    src: '/assets/portrait-detail/performance-suzuha-sharp-motion.webp', durationMs: 67, frameRate: 30,
+    frames: [{ body: [0, 0, 5, 5, 0, 0], mouth: [null, null, null] }],
+  };
+  const catalog = createStageCatalog({
+    characters: [{ id: character, variants: [{ id: variant, still: `${character}/${variant}/still.webp`, actions: [
+      { id: action, src: `${character}/${variant}/${action}.webp`, durationMs: 67 },
+    ] }] }],
+    detailAvailable: true, tightDetailAvailable: true, sharpMotionAvailable: true,
+    loadPerformance: () => sharpMotion,
+  });
+  assert.ok(await catalog.requestPerformance(character, variant, '', action, 'sharp-motion'));
+  const actors = ['left', 'speaker', 'right'].map((id, index) => ({
+    id, character, variant, action, halfBody: true, scale: 3.1, x: 18 + index * 32,
+  }));
+  const selectedMotion = directions => resolveStageFrame(directions, catalog, { stagePixelHeight: 1200 })
+    .actors.map(actor => [actor.motionDetail, actor.performanceAction?.detail ?? null]);
+  assert.deepEqual(selectedMotion({ actors, focus: 'speaker' }), [
+    ['close', null], ['tight', 'sharp-motion'], ['close', null],
+  ]);
+  for (const focus of [undefined, 'offstage']) {
+    assert.deepEqual(selectedMotion({ actors, focus }), [['close', null], ['close', null], ['close', null]]);
+  }
+  const raised = [actors[0], { ...actors[1], framingY: -16 }, actors[2]];
+  assert.deepEqual(selectedMotion({ actors: raised, focus: 'speaker' }), [['close', null], ['close', null], ['close', null]]);
+});

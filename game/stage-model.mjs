@@ -52,7 +52,8 @@ const importedPerformance = /^\/assets\/imported\/characters\/performances\/perf
 const detailPerformance = /^\/assets\/portrait-detail\/performance-[a-z0-9-]+\.webp$/;
 const dimension = (value) => Number.isInteger(value) && value > 0 && value <= 4096;
 const tightSize = 7168;
-const tightHeight = 2560;
+const maxTightStillHeight = 2688;
+const tightMotionCoverage = 2560 / tightSize;
 const sharpMotionSize = 5376;
 
 function normalizePerformance(entry, assetUrl) {
@@ -302,14 +303,21 @@ export function resolveStageFrame(directions, catalog, { motion = true, stagePix
   const actors = resolvedActors.map(({ actor, portrait, variant, stillState, gesture }) => {
     const { character, expression, blink } = portrait;
     const highDetail = actor.highDetail || actor.halfBody;
-    const tight = actor.halfBody && catalog.tightDetailAvailable && coversCloseViewport(portrait, tightHeight / tightSize);
-    const detail = tight ? 'tight' : actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
-    // Keep group gestures in the compact full-portrait tier while their stills use the close crop.
-    const motionDetail = tight && closeActors.length > 2 ? 'close' : detail;
+    const route = [character, variant.id, expression];
+    const fullDetail = actor.halfBody || (catalog.detailAvailable && (highDetail || blink)) ? 'close' : '';
+    const canCrop = actor.halfBody && catalog.tightDetailAvailable;
+    const tightStill = canCrop && catalog.findPerformance(...route, '', 'tight');
+    // Try the tallest still crop until the manifest gives the asset's actual coverage.
+    const stillCoverage = tightStill ? tightStill.height / tightStill.crop.size : maxTightStillHeight / tightSize;
+    const useTightStill = canCrop && coversCloseViewport(portrait, stillCoverage);
+    const detail = useTightStill ? 'tight' : fullDetail;
+    // Cropped motion has a shorter viewport. In larger groups it is reserved for the focused actor.
+    const allowCroppedMotion = closeActors.length <= 2 || portrait.id === focus;
+    const motionDetail = canCrop && allowCroppedMotion && coversCloseViewport(portrait, tightMotionCoverage)
+      ? 'tight' : fullDetail;
     const portraitPixels = actor.halfBody ? stagePixelHeight * .93 * portrait.scale : 0;
     const motionQualities = portraitPixels ? portraitMotionDetails(catalog, motionDetail, portraitPixels) : undefined;
-    const route = [character, variant.id, expression];
-    const performanceStill = selectPortraitPerformance(catalog, ...route, '', detail);
+    const performanceStill = (useTightStill && tightStill) || selectPortraitPerformance(catalog, ...route, '', fullDetail);
     const performanceAction = motion && gesture
       ? selectPortraitMotion(catalog, ...route, gesture.id, motionDetail, motionQualities) : null;
     const detailStill = highDetail && catalog.detailPortrait(character, variant.id, stillState?.id ?? 'still');
