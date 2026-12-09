@@ -10,7 +10,11 @@ function fixture(overrides = {}) {
     available: () => available,
     mount: () => {
       calls.push('mount');
-      return { resume: () => calls.push('resume'), dispose: () => calls.push('dispose') };
+      return {
+        pause: () => calls.push('pause'),
+        resume: () => calls.push('resume'),
+        dispose: () => calls.push('dispose'),
+      };
     },
     report: () => calls.push('report'),
     clearReport: () => {},
@@ -58,7 +62,7 @@ test('resumes the same stage after cached navigation and disposes it on real unl
   stage.pageShow();
   stage.pageHide(false);
   stage.pageShow();
-  assert.deepEqual(calls, ['mount', 'resume', 'dispose']);
+  assert.deepEqual(calls, ['mount', 'pause', 'resume', 'dispose']);
 });
 
 test('a detached script owner cannot mount through its pending retry', () => {

@@ -339,6 +339,7 @@ function mountGame(host, doc, ownerFrame, onInvalidated, onCardLeft) {
   let frameStartup = 'idle';
   let frameAttempt = 0;
   let frameTimeout = 0;
+  let frameFailure;
 
   const isHostGenerating = () => generationActive || doc.body.dataset.generating === 'true';
   const hostInput = createHostInput({
@@ -453,8 +454,14 @@ function mountGame(host, doc, ownerFrame, onInvalidated, onCardLeft) {
     });
     const url = new URL(entry);
     if (attempt > 1) url.searchParams.set('signal-vn-retry', `${Date.now()}-${attempt}`);
-    frameTimeout = host.setTimeout(() => fail('游戏加载超时。'), 50000);
+    frameFailure = fail;
+    watchFrameStartup();
     frame.srcdoc = gameDocument(url.href);
+  }
+
+  function watchFrameStartup() {
+    host.clearTimeout(frameTimeout);
+    frameTimeout = host.setTimeout(() => frameFailure('游戏加载超时。'), 50000);
   }
 
   function tellGame(name, detail) {
@@ -718,7 +725,11 @@ function mountGame(host, doc, ownerFrame, onInvalidated, onCardLeft) {
   }
   return {
     dispose,
+    pause() {
+      host.clearTimeout(frameTimeout);
+    },
     resume() {
+      if (frameStartup === 'loading') watchFrameStartup();
       scheduleLayout();
       scheduleFloor();
     },

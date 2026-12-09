@@ -62,6 +62,7 @@ export function createStageStartup({ available, mount, waiting = () => {}, repor
       if (!persisted) return stop();
       paused = true;
       clearTimer();
+      stage?.pause();
     },
     pageShow() {
       if (stopped) return;
