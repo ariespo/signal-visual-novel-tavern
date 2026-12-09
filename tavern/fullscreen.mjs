@@ -40,10 +40,16 @@ const css = `
   #${OPEN_ID} img[hidden] { display: none !important; }
   #${PANEL_ID} .signal-vn-controls {
     display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
     align-items: center;
     justify-content: flex-end;
     padding: .25rem .65rem;
     border-bottom: 1px solid #45515b;
+  }
+  #${PANEL_ID} .signal-vn-startup-status {
+    margin-inline-end: auto;
+    font: .85rem/1.35 system-ui, sans-serif;
   }
   #${PANEL_ID} iframe {
     display: block;
@@ -143,7 +149,7 @@ function escapeHtmlAttribute(value) {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-const gameDocument = `<!doctype html>
+const gameDocument = (entryUrl) => `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -164,6 +170,12 @@ const gameDocument = `<!doctype html>
       window.sendSignalVnMessage = bridge.sendUserMessage;
       window.recoverSignalVnMessage = bridge.recoverUserMessage;
       window.isSignalVnMessageBusy = bridge.isMessageBusy;
+      window.retrySignalVnStartup = bridge.retryStartup;
+      window.addEventListener('signal-vn-ready', bridge.ready, { once: true });
+      window.addEventListener('signal-vn-startup-failed', event => bridge.fail(event.detail?.message), { once: true });
+      document.addEventListener('error', event => {
+        if (event.target?.id === 'signal-vn-runtime') bridge.fail('游戏脚本加载失败。');
+      }, true);
       window.Mvu = { getMvuData: bridge.getMvuData };
     })();
   <\/script>
@@ -172,7 +184,7 @@ const gameDocument = `<!doctype html>
   <div data-signal-vn data-vn-mode="fullscreen" data-vn-media-base="${escapeHtmlAttribute(mediaBase)}">
     <p role="status">${launcherTitle}</p>
   </div>
-  <script type="module" src="${escapeHtmlAttribute(entry)}"><\/script>
+  <script id="signal-vn-runtime" type="module" src="${escapeHtmlAttribute(entryUrl)}"><\/script>
 </body>
 </html>`;
 
@@ -257,6 +269,14 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
   panel.hidden = true;
   const controls = doc.createElement('div');
   controls.className = 'signal-vn-controls';
+  const startupStatus = doc.createElement('span');
+  startupStatus.className = 'signal-vn-startup-status';
+  startupStatus.setAttribute('role', 'status');
+  startupStatus.hidden = true;
+  const retryFrame = doc.createElement('button');
+  retryFrame.type = 'button';
+  retryFrame.textContent = '重试加载';
+  retryFrame.hidden = true;
   const close = doc.createElement('button');
   close.type = 'button';
   close.textContent = '返回聊天';
@@ -293,7 +313,7 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
   const style = doc.createElement('style');
   style.textContent = css;
 
-  controls.append(close);
+  controls.append(startupStatus, retryFrame, close);
   panel.append(controls, frame);
   card.append(open, hideLauncher);
   launcher.append(card);
@@ -316,6 +336,9 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
   let dirtyFloor = 0;
   let pendingReset = false;
   let mvuReadTimeout = 0;
+  let frameStartup = 'idle';
+  let frameAttempt = 0;
+  let frameTimeout = 0;
 
   const isHostGenerating = () => generationActive || doc.body.dataset.generating === 'true';
   const hostInput = createHostInput({
@@ -361,7 +384,7 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
   });
   panel[disposeKey] = onInvalidated;
 
-  frame.signalVnReader = Object.freeze({
+  const reader = {
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
     getChatMessages: id => snapshot && id === snapshot.messageId ? [{ message: snapshot.message }] : [],
     getChatId: () => activeChatId,
@@ -398,8 +421,41 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
         return null;
       }
     },
-  });
-  frame.srcdoc = gameDocument;
+  };
+
+  function startGameFrame() {
+    if (disposed || frameStartup === 'loading' || frameStartup === 'ready') return;
+    const attempt = ++frameAttempt;
+    const current = () => !disposed && attempt === frameAttempt;
+    frameStartup = 'loading';
+    startupStatus.textContent = '世界线加载中…';
+    startupStatus.hidden = false;
+    retryFrame.hidden = true;
+    const fail = message => {
+      if (!current() || frameStartup !== 'loading') return;
+      host.clearTimeout(frameTimeout);
+      frameStartup = 'failed';
+      startupStatus.textContent = typeof message === 'string' && message ? message : '游戏加载失败。';
+      retryFrame.hidden = false;
+    };
+    frame.signalVnReader = Object.freeze({
+      ...reader,
+      retryStartup: () => { if (current()) startGameFrame(); },
+      ready: () => {
+        if (!current()) return;
+        host.clearTimeout(frameTimeout);
+        frameStartup = 'ready';
+        startupStatus.hidden = retryFrame.hidden = true;
+        scheduleFloor();
+        tellGame('signal-vn-visibility', { visible: !panel.hidden });
+      },
+      fail,
+    });
+    const url = new URL(entry);
+    if (attempt > 1) url.searchParams.set('signal-vn-retry', `${Date.now()}-${attempt}`);
+    frameTimeout = host.setTimeout(() => fail('游戏加载超时。'), 50000);
+    frame.srcdoc = gameDocument(url.href);
+  }
 
   function tellGame(name, detail) {
     const child = frame.contentWindow;
@@ -575,6 +631,7 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
     disposed = true;
     layoutEvents.abort();
     clearTimeout(mvuReadTimeout);
+    host.clearTimeout(frameTimeout);
     if (dirtyLayout) host.cancelAnimationFrame(dirtyLayout);
     if (dirtyFloor) host.cancelAnimationFrame(dirtyFloor);
     hostObserver.disconnect();
@@ -593,8 +650,10 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
 
   const { signal } = layoutEvents;
   close.addEventListener('click', () => setView('chat'), { signal });
+  retryFrame.addEventListener('click', startGameFrame, { signal });
   open.addEventListener('click', () => {
-    tellGame('signal-vn-open-title');
+    if (frameStartup === 'idle') startGameFrame();
+    else if (frameStartup === 'ready') tellGame('signal-vn-open-title');
     setView('game');
   }, { signal });
   hideLauncher.addEventListener('click', () => setView('chat'), { signal });
@@ -676,25 +735,31 @@ function runStageOwner() {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let notice;
+  let noticeText;
+  let noticeRetry;
   function clearReport() {
     notice?.remove();
     notice = null;
   }
-  function report(error) {
-    if (!doc.body || !ownerFrame.isConnected || notice) return;
-    console.warn('游戏入口未能启动。', error);
-    notice = doc.createElement('aside');
-    notice.setAttribute('role', 'alert');
-    Object.assign(notice.style, {
-      position: 'fixed', inset: 'auto .75rem 4rem auto', zIndex: '70', maxWidth: 'min(22rem, 90vw)',
-      padding: '.65rem', borderRadius: '.3rem', background: '#1e2b35', color: '#f0f3f5',
-    });
-    const retry = doc.createElement('button');
-    retry.type = 'button';
-    retry.textContent = '重试游戏入口';
-    retry.addEventListener('click', () => { clearReport(); startup.retry(); }, { signal });
-    notice.append(error ? '游戏入口未能启动。' : '酒馆助手尚未就绪。', ' ', retry);
-    doc.body.append(notice);
+  function showNotice(message, canRetry) {
+    if (!doc.body || !ownerFrame.isConnected) return;
+    if (!notice) {
+      notice = doc.createElement('aside');
+      Object.assign(notice.style, {
+        position: 'fixed', inset: 'auto .75rem 4rem auto', zIndex: '70', maxWidth: 'min(22rem, 90vw)',
+        padding: '.65rem', borderRadius: '.3rem', background: '#1e2b35', color: '#f0f3f5',
+      });
+      noticeText = doc.createElement('span');
+      noticeRetry = doc.createElement('button');
+      noticeRetry.type = 'button';
+      noticeRetry.textContent = '重试游戏入口';
+      noticeRetry.addEventListener('click', () => startup.retry(), { signal });
+      notice.append(noticeText, ' ', noticeRetry);
+      doc.body.append(notice);
+    }
+    notice.setAttribute('role', canRetry ? 'alert' : 'status');
+    noticeText.textContent = message;
+    noticeRetry.hidden = !canRetry;
   }
   function stop() {
     lifetime.abort();
@@ -712,7 +777,11 @@ function runStageOwner() {
     mount: () => mountGame(host, doc, ownerFrame, stop),
     schedule: fn => window.setTimeout(fn, 250),
     cancel: timer => window.clearTimeout(timer),
-    report,
+    waiting: () => showNotice('正在等待酒馆助手…', false),
+    report: error => {
+      if (error) console.warn('游戏入口未能启动。', error);
+      showNotice(error ? '游戏入口未能启动。' : '酒馆助手尚未就绪。', true);
+    },
     clearReport,
   });
   window[startupKey] = startup;

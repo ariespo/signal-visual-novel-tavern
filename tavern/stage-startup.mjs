@@ -1,4 +1,4 @@
-export function createStageStartup({ available, mount, report, clearReport, schedule, cancel, retries = 60 }) {
+export function createStageStartup({ available, mount, waiting = () => {}, report, clearReport, schedule, cancel, retries = 60 }) {
   let timer = null;
   let remaining = 0;
   let stage = null;
@@ -25,6 +25,7 @@ export function createStageStartup({ available, mount, report, clearReport, sche
     }
     if (stopped || paused) return;
     if (remaining > 0) {
+      if (remaining === retries) waiting();
       remaining--;
       timer = schedule(check);
     } else {
