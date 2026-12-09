@@ -1,5 +1,5 @@
-const release = 'v0.7.38';
-const revision = '223d9e004982b358503ccde75739728dfba7eefc';
+const release = 'v0.7.39';
+const revision = '22b8def51a227edca1a4c4a4dbfc384e73f61aaf';
 const releaseHosts = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net'];
 
 function waitForImport(pending, signal, timeoutMs) {
