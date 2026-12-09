@@ -71,3 +71,12 @@ test('a detached script owner cannot mount through its pending retry', () => {
   assert.deepEqual(calls, []);
   assert.equal(pending.size, 0);
 });
+
+test('can unmount while a live script owner is on another card and mount again on return', () => {
+  const { stage, calls, ready } = fixture();
+  ready();
+  stage.retry();
+  stage.unmount();
+  stage.retry();
+  assert.deepEqual(calls, ['mount', 'dispose', 'mount']);
+});

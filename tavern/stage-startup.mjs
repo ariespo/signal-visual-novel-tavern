@@ -40,17 +40,24 @@ export function createStageStartup({ available, mount, waiting = () => {}, repor
     check();
   }
 
+  function unmount() {
+    clearTimer();
+    clearReport();
+    const previous = stage;
+    stage = null;
+    previous?.dispose();
+  }
+
   function stop() {
     if (stopped) return;
     stopped = true;
-    clearTimer();
-    clearReport();
-    stage?.dispose();
+    unmount();
   }
 
   return {
     retry,
     stop,
+    unmount,
     pageHide(persisted) {
       if (!persisted) return stop();
       paused = true;

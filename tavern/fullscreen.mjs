@@ -258,7 +258,7 @@ function latestFloor(after = -1) {
   return null;
 }
 
-function mountGame(host, doc, ownerFrame, onInvalidated) {
+function mountGame(host, doc, ownerFrame, onInvalidated, onCardLeft) {
   const earlier = doc.getElementById(PANEL_ID);
   if (earlier && typeof earlier[disposeKey] !== 'function') throw new Error('酒馆中已有另一个舞台入口。');
   earlier?.[disposeKey]();
@@ -587,9 +587,10 @@ function mountGame(host, doc, ownerFrame, onInvalidated) {
   }
 
   function chatChanged(id) {
+    if (disposed) return;
     const current = getCharacterId();
     if (characterId !== null && current !== null && characterId !== current) {
-      onInvalidated();
+      onCardLeft();
       return;
     }
     characterId ??= current;
@@ -729,7 +730,7 @@ function runStageOwner() {
   if (host === window || window[startupKey]) return;
   const doc = host.document;
   const ownerFrame = window.frameElement;
-  const initialCharacter = getCharacterId();
+  let boundCharacter = getCharacterId();
   if (!ownerFrame) return;
 
   const lifetime = new AbortController();
@@ -737,12 +738,18 @@ function runStageOwner() {
   let notice;
   let noticeText;
   let noticeRetry;
+  let stopWatchingCard;
+  function onBoundCard() {
+    const current = getCharacterId();
+    boundCharacter ??= current;
+    return boundCharacter === null || current === null || boundCharacter === current;
+  }
   function clearReport() {
     notice?.remove();
     notice = null;
   }
   function showNotice(message, canRetry) {
-    if (!doc.body || !ownerFrame.isConnected) return;
+    if (!doc.body || !ownerFrame.isConnected || !onBoundCard()) return;
     if (!notice) {
       notice = doc.createElement('aside');
       Object.assign(notice.style, {
@@ -763,18 +770,32 @@ function runStageOwner() {
   }
   function stop() {
     lifetime.abort();
+    stopWatchingCard?.();
+    stopWatchingCard = null;
     startup.stop();
+  }
+  function watchCard() {
+    const event = globalThis.tavern_events?.CHAT_CHANGED;
+    if (stopWatchingCard || !event || typeof eventOn !== 'function') return;
+    const subscription = eventOn(event, () => {
+      if (signal.aborted) return;
+      if (!ownerFrame.isConnected) stop();
+      else if (onBoundCard()) startup.retry();
+      else startup.unmount();
+    });
+    stopWatchingCard = () => subscription?.stop?.();
   }
   const startup = createStageStartup({
     available: () => {
-      const current = getCharacterId();
-      if (!ownerFrame.isConnected || (initialCharacter !== null && current !== null && initialCharacter !== current)) {
+      if (!ownerFrame.isConnected) {
         stop();
         return false;
       }
-      return doc.head && doc.body && typeof getChatMessages === 'function' && typeof getLastMessageId === 'function';
+      watchCard();
+      return onBoundCard() && doc.head && doc.body &&
+        typeof getChatMessages === 'function' && typeof getLastMessageId === 'function';
     },
-    mount: () => mountGame(host, doc, ownerFrame, stop),
+    mount: () => mountGame(host, doc, ownerFrame, stop, startup.unmount),
     schedule: fn => window.setTimeout(fn, 250),
     cancel: timer => window.clearTimeout(timer),
     waiting: () => showNotice('正在等待酒馆助手…', false),
