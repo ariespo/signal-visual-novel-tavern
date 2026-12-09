@@ -4,6 +4,7 @@ import { createHostArchive } from './host-archive.mjs';
 import { createHostInput } from './host-input.mjs';
 import { updateOpeningPlayerName } from './host-opening.mjs';
 import { defaultTavernMediaBase, resolveTavernMediaBase } from './media-base.mjs';
+import { createStageStartup } from './stage-startup.mjs';
 
 const PANEL_ID = 'signal-vn-fullscreen';
 const LAUNCHER_ID = 'signal-vn-launcher';
@@ -13,6 +14,7 @@ const REVEAL_LAUNCHER_ID = 'signal-vn-reveal-launcher';
 const CHAT_MASK = 'data-signal-vn-muted';
 const COMPOSER_MASK = 'data-signal-vn-composer-hidden';
 const disposeKey = Symbol.for('signal-vn.fullscreen.dispose');
+const startupKey = Symbol.for('signal-vn.fullscreen.startup');
 const mediaBase = await resolveTavernMediaBase(defaultTavernMediaBase);
 const gameTitle = '命运石之门：非决定论的恋爱函数';
 const launcherTitle = '开启非决定论的恋爱函数世界线';
@@ -244,14 +246,9 @@ function latestFloor(after = -1) {
   return null;
 }
 
-function mountGame() {
-  const ownerWindow = window;
-  const host = window.parent;
-  if (host === ownerWindow || typeof getChatMessages !== 'function' || typeof getLastMessageId !== 'function') return;
-  const doc = host.document;
-  const ownerFrame = ownerWindow.frameElement;
+function mountGame(host, doc, ownerFrame, onInvalidated) {
   const earlier = doc.getElementById(PANEL_ID);
-  if (earlier && typeof earlier[disposeKey] !== 'function') return;
+  if (earlier && typeof earlier[disposeKey] !== 'function') throw new Error('酒馆中已有另一个舞台入口。');
   earlier?.[disposeKey]();
 
   const panel = doc.createElement('section');
@@ -300,12 +297,9 @@ function mountGame() {
   panel.append(controls, frame);
   card.append(open, hideLauncher);
   launcher.append(card);
-  doc.head.append(style);
-  doc.body.append(panel, launcher, revealLauncher);
-
   const layoutEvents = new AbortController();
   const stopEvents = [];
-  const characterId = getCharacterId();
+  let characterId = getCharacterId();
   let activeChatId = getChatId();
   let nativeGenerating = doc.body.dataset.generating === 'true';
   let generationActive = false;
@@ -353,10 +347,10 @@ function mountGame() {
     cancelFallback: id => host.clearTimeout(id),
   });
 
-  const resizeObserver = new host.ResizeObserver(scheduleLayout);
+  const resizeObserver = typeof host.ResizeObserver === 'function' ? new host.ResizeObserver(scheduleLayout) : null;
   const hostObserver = new host.MutationObserver(() => {
     if (ownerFrame && !ownerFrame.isConnected) {
-      dispose();
+      onInvalidated();
     } else if (!chat?.isConnected || !composer?.isConnected || !nav?.isConnected) {
       scheduleLayout();
     }
@@ -365,7 +359,7 @@ function mountGame() {
     nativeGenerating = generating;
     hostInput.refreshBusy();
   });
-  panel[disposeKey] = dispose;
+  panel[disposeKey] = onInvalidated;
 
   frame.signalVnReader = Object.freeze({
     getCurrentMessageId: () => snapshot?.messageId ?? -1,
@@ -434,11 +428,11 @@ function mountGame() {
       nativeFocus = null;
     }
     if (nextComposer !== composer || nextNav !== nav) {
-      resizeObserver.disconnect();
+      resizeObserver?.disconnect();
       composer = nextComposer;
       nav = nextNav;
-      if (composer) resizeObserver.observe(composer);
-      if (nav) resizeObserver.observe(nav);
+      if (composer) resizeObserver?.observe(composer);
+      if (nav) resizeObserver?.observe(nav);
     }
 
     const navRect = nav?.getBoundingClientRect();
@@ -447,7 +441,7 @@ function mountGame() {
     const top = Math.max(viewportTop, navRect?.height ? navRect.bottom : chat?.getBoundingClientRect().top ?? 0);
     const bottom = Math.max(0, host.innerHeight - viewportBottom);
     const availableHeight = viewportBottom - top;
-    const room = Boolean(chat && composer && availableHeight > 0);
+    const room = availableHeight >= 104;
     const wasVisible = !panel.hidden;
     panel.style.setProperty('--signal-vn-top', `${top}px`);
     panel.style.setProperty('--signal-vn-bottom', `${bottom}px`);
@@ -455,17 +449,17 @@ function mountGame() {
     launcher.style.setProperty('--signal-vn-bottom', `${bottom}px`);
     launcher.style.setProperty('--signal-vn-launch-width', `${Math.max(0, availableHeight - 64) * 16 / 9}px`);
     launcher.dataset.compact = String(availableHeight < 230);
-    revealLauncher.style.setProperty('--signal-vn-reveal-top', `${top + 6}px`);
+    revealLauncher.style.setProperty('--signal-vn-reveal-top', `${room ? top + 6 : viewportTop + 6}px`);
     panel.hidden = view !== 'game' || !room;
-    launcher.hidden = view !== 'launcher' || !room || availableHeight < 104;
-    revealLauncher.hidden = view !== 'chat' || !room;
+    launcher.hidden = view !== 'launcher' || !room;
+    revealLauncher.hidden = !panel.hidden || !launcher.hidden;
     if (panel.hidden && launcher.hidden) {
       restoreMask?.();
       restoreComposerMask?.();
       restoreMask = restoreComposerMask = null;
     } else {
-      restoreMask ??= maskElement(chat, CHAT_MASK);
-      if (!restoreComposerMask) {
+      if (chat) restoreMask ??= maskElement(chat, CHAT_MASK);
+      if (composer && !restoreComposerMask) {
         if (composer.contains(doc.activeElement)) nativeFocus = doc.activeElement;
         restoreComposerMask = maskElement(composer, COMPOSER_MASK);
       }
@@ -539,9 +533,10 @@ function mountGame() {
   function chatChanged(id) {
     const current = getCharacterId();
     if (characterId !== null && current !== null && characterId !== current) {
-      dispose();
+      onInvalidated();
       return;
     }
+    characterId ??= current;
     const nextId = typeof id === 'string' && id ? id : getChatId();
     if (nextId !== activeChatId) {
       pendingReset = true;
@@ -583,7 +578,7 @@ function mountGame() {
     if (dirtyLayout) host.cancelAnimationFrame(dirtyLayout);
     if (dirtyFloor) host.cancelAnimationFrame(dirtyFloor);
     hostObserver.disconnect();
-    resizeObserver.disconnect();
+    resizeObserver?.disconnect();
     hostInput.dispose();
     routeWorldbook.dispose();
     tellGame('signal-vn-visibility', { visible: false });
@@ -603,7 +598,7 @@ function mountGame() {
     setView('game');
   }, { signal });
   hideLauncher.addEventListener('click', () => setView('chat'), { signal });
-  revealLauncher.addEventListener('click', () => setView('launcher'), { signal });
+  revealLauncher.addEventListener('click', () => setView(view === 'game' ? 'game' : 'launcher'), { signal });
   cover.addEventListener('load', () => { cover.hidden = false; }, { signal });
   cover.src = new URL('launcher-art.png', mediaBase).href;
   frame.addEventListener('load', () => {
@@ -612,7 +607,8 @@ function mountGame() {
     hostInput.refreshBusy(true);
   }, { signal });
   doc.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented && (!panel.hidden || !launcher.hidden)
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing &&
+       (panel.contains(doc.activeElement) || launcher.contains(doc.activeElement))
       && !doc.querySelector('dialog[open]')) {
       setView('chat');
     }
@@ -620,7 +616,6 @@ function mountGame() {
   host.addEventListener('resize', scheduleLayout, { signal });
   host.visualViewport?.addEventListener('resize', scheduleLayout, { signal });
   host.visualViewport?.addEventListener('scroll', scheduleLayout, { signal });
-  ownerWindow.addEventListener('pagehide', dispose, { signal });
   hostObserver.observe(doc.body, { childList: true, subtree: true, attributeFilter: ['data-generating'] });
   const events = globalThis.tavern_events ?? {};
   for (const name of [events.MESSAGE_RECEIVED, events.MESSAGE_SENT, events.USER_MESSAGE_RENDERED,
@@ -653,7 +648,80 @@ function mountGame() {
       .then(changed => { if (changed && isCurrent()) syncFloorNow(); })
       .catch(error => console.warn('开场白称呼更新失败', error));
   }
-  syncLayout();
+  doc.head.append(style);
+  doc.body.append(panel, launcher, revealLauncher);
+  try {
+    syncLayout();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  return {
+    dispose,
+    resume() {
+      scheduleLayout();
+      scheduleFloor();
+    },
+  };
 }
 
-if (typeof window !== 'undefined' && typeof window.$ === 'function') window.$(mountGame);
+function runStageOwner() {
+  const host = window.parent;
+  if (host === window || window[startupKey]) return;
+  const doc = host.document;
+  const ownerFrame = window.frameElement;
+  const initialCharacter = getCharacterId();
+  if (!ownerFrame) return;
+
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let notice;
+  function clearReport() {
+    notice?.remove();
+    notice = null;
+  }
+  function report(error) {
+    if (!doc.body || !ownerFrame.isConnected || notice) return;
+    console.warn('游戏入口未能启动。', error);
+    notice = doc.createElement('aside');
+    notice.setAttribute('role', 'alert');
+    Object.assign(notice.style, {
+      position: 'fixed', inset: 'auto .75rem 4rem auto', zIndex: '70', maxWidth: 'min(22rem, 90vw)',
+      padding: '.65rem', borderRadius: '.3rem', background: '#1e2b35', color: '#f0f3f5',
+    });
+    const retry = doc.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '重试游戏入口';
+    retry.addEventListener('click', () => { clearReport(); startup.retry(); }, { signal });
+    notice.append(error ? '游戏入口未能启动。' : '酒馆助手尚未就绪。', ' ', retry);
+    doc.body.append(notice);
+  }
+  function stop() {
+    lifetime.abort();
+    startup.stop();
+  }
+  const startup = createStageStartup({
+    available: () => {
+      const current = getCharacterId();
+      if (!ownerFrame.isConnected || (initialCharacter !== null && current !== null && initialCharacter !== current)) {
+        stop();
+        return false;
+      }
+      return doc.head && doc.body && typeof getChatMessages === 'function' && typeof getLastMessageId === 'function';
+    },
+    mount: () => mountGame(host, doc, ownerFrame, stop),
+    schedule: fn => window.setTimeout(fn, 250),
+    cancel: timer => window.clearTimeout(timer),
+    report,
+    clearReport,
+  });
+  window[startupKey] = startup;
+  window.addEventListener('pagehide', event => event.persisted ? startup.pageHide(true) : stop(), { signal });
+  host.addEventListener('pagehide', event => { if (event.persisted) startup.pageHide(true); }, { signal });
+  window.addEventListener('pageshow', event => { if (event.persisted) startup.pageShow(); }, { signal });
+  host.addEventListener('pageshow', event => { if (event.persisted) startup.pageShow(); }, { signal });
+  host.addEventListener('online', startup.retry, { signal });
+  startup.retry();
+}
+
+if (typeof window !== 'undefined') runStageOwner();
