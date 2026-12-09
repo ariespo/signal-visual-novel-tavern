@@ -1,2 +1,80 @@
-// fullscreen.mjs 在 pagehide 时自行清理，并恢复原消息区。
-import 'https://ariespo.github.io/signal-visual-novel-tavern/loader.js';
+// 在酒馆助手的角色脚本中粘贴本文件。固定地址会自动更新。
+const signalVnInstallKey = Symbol.for('signal-vn.fixed-entry');
+if (!window[signalVnInstallKey]) {
+  window[signalVnInstallKey] = true;
+  const entryUrl = 'https://ariespo.github.io/signal-visual-novel-tavern/loader.js';
+  let doc = document;
+  try { doc = window.parent.document; } catch { /* 当前脚本窗口与酒馆隔离。 */ }
+  const status = doc.createElement('div');
+  status.id = 'signal-vn-entry-status';
+  status.style.cssText = 'position:fixed;inset:3.5rem .6rem auto auto;z-index:9999;max-width:calc(100% - 1.2rem);' +
+    'padding:.55rem .75rem;border:1px solid #65737d;border-radius:.35rem;background:#17222a;color:#fff;' +
+    'font:500 .9rem/1.5 system-ui,sans-serif';
+  const message = doc.createElement('span');
+  const retry = doc.createElement('button');
+  retry.type = 'button';
+  retry.textContent = '重新加载游戏';
+  retry.style.marginInlineStart = '.6em';
+  status.append(message, retry);
+  let controller;
+  let ready = false;
+  let attempts = 0;
+  let lifetime = 0;
+
+  function show(failed) {
+    status.setAttribute('role', failed ? 'alert' : 'status');
+    message.textContent = failed ? '游戏固定入口加载失败。' : '正在连接游戏入口…';
+    retry.hidden = !failed;
+    if (!status.isConnected) (doc.body ?? doc.documentElement).append(status);
+  }
+
+  async function load() {
+    if (controller || ready) return;
+    const session = new AbortController();
+    const epoch = lifetime;
+    const { signal } = session;
+    controller = session;
+    show(false);
+    let failure;
+    for (let attempt = 0; attempt < 2 && !ready && !signal.aborted; attempt++) {
+      const url = new URL(entryUrl);
+      if (attempts++) url.searchParams.set('signal-vn-retry', `${Date.now()}-${attempts}`);
+      let timer;
+      let abort;
+      try {
+        const pending = import(url.href).then(() => {
+          if (epoch === lifetime) {
+            ready = true;
+            status.remove();
+          }
+        });
+        const deadline = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('游戏固定入口加载超时')), 10_000);
+          abort = () => reject(signal.reason);
+          signal.addEventListener('abort', abort, { once: true });
+        });
+        await Promise.race([pending, deadline]);
+      } catch (error) {
+        failure = error;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+      }
+    }
+    if (controller === session) controller = null;
+    if (!ready && !signal.aborted) {
+      show(true);
+      console.warn('[Signal VN] 游戏固定入口加载失败', failure);
+    }
+  }
+
+  retry.addEventListener('click', () => { void load(); });
+  window.addEventListener('pagehide', () => {
+    ++lifetime;
+    controller?.abort();
+    controller = null;
+    status.remove();
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) void load(); });
+  void load();
+}
